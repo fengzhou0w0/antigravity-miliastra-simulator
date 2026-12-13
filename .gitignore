@@ -1,0 +1,21 @@
+# Dependencies & caches
+node_modules/
+.npm/
+*.log
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Runtime & local test scratch
+.tmp/
+tmp/
+coverage/
+*.save.json
+.qxqy-script-sync-backups/
+.qxqy-guid-sync-backups/
+workspaces.json
+blind_sessions.json

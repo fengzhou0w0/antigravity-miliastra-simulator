@@ -1,0 +1,62 @@
+# Third-Party Notices & Attribution
+
+This project (`antigravity-beyond-simulator`) is licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [LICENSE](./LICENSE) for the full text.
+
+It is an independent Antigravity 2.0 native adapter and workflow integration built around, referencing, and redistributing adapted skills from the following upstream open-source projects by **duduk233** (formerly GitHub user `1475505`):
+
+---
+
+## 1. Upstream Projects Redistributed / Adapted Under GPL-3.0
+
+### `miliastra-beyond-simulator`
+- **Author / Maintainer**: `duduk233`
+- **Repository**: https://github.com/duduk233/miliastra-beyond-simulator
+- **License**: GNU General Public License v3.0 (`GPL-3.0`)
+- **npm Runtime Packages Invoked**: `beyond-simulator-mcp`, `beyond-simulator-web`
+- **How Used Here**:
+  - `skills/qxqy-game-studio/` (`SKILL.md` & `references/`) is synced and adapted from `agent/wonderland-lua-builder/skills/qxqy-game-studio/` with additive Antigravity 2.0 platform guidance (`browser` subagent, `generative_ui` HTML Artifact, MCP App GUID push, and `run_workflow` orchestration).
+  - `skills/qxqy-simulator/SKILL.md` is synced and adapted from `skill/SKILL.md` with Antigravity YAML frontmatter and multi-workspace handle routing notes.
+  - `bin/mcp-workspace-router.mjs` and `sidecars/web/main.mjs` wrap and orchestrate the globally installed `beyond-simulator-mcp` and `beyond-simulator-web` binaries over standard JSON-RPC stdio and local loopback HTTP.
+
+### `Miliastra-image-editor-webui`
+- **Author / Maintainer**: `duduk233`
+- **Repository**: https://github.com/duduk233/Miliastra-image-editor-webui
+- **Online Tool**: https://qx.070077.xyz
+- **License**: GNU General Public License v3.0 (`GPL-3.0`)
+- **How Used Here**:
+  - `skills/miliastra-image-css-builder/`, `skills/miliastra-image-svg-builder/`, and `skills/miliastra-image-asset-selector/` are synced from `skills/` in the upstream repository and distributed under `GPL-3.0-or-later` with full upstream attribution preserved.
+
+---
+
+## 2. Upstream Projects Referenced / Integrated (Not Redistributed)
+
+### `dsh-plugin-miliastra-toolbox` & `Miliastra-toolbox`
+- **Author / Maintainer**: `duduk233`
+- **Repositories**:
+  - https://github.com/duduk233/dsh-plugin-miliastra-toolbox (`MIT`)
+  - https://github.com/duduk233/Miliastra-toolbox
+- **Online QA Service**: https://ugc.070077.xyz
+- **How Used Here**: Integrated as a companion Antigravity plugin (`miliastra-toolbox`) providing the 10 official Miliastra Wonderland client UI widget and Lua API documents via MCP (`list_client_documents` / `get_client_document`). No source code from these repositories is copied here.
+
+### `Miliastra-toolbox-primitive-shape`
+- **Author / Maintainer**: `duduk233`
+- **Repository**: https://github.com/duduk233/Miliastra-toolbox-primitive-shape (`MIT`)
+- **Online Tool**: https://qx-img.070077.xyz
+- **How Used Here**: Referenced in workflow documentation and automated via Antigravity's browser subagent for 2D primitive fitting and classic/over-limit `.gia` conversion. No source code is copied here.
+
+### Course Presentation Reference
+- **Document**: 《千星奇域2D游戏AI工作流》 — https://ppt.070077.xyz/beyond-ai/index.html
+
+---
+
+## 3. Original Components in This Repository (GPL-3.0-or-later)
+
+The following files were authored specifically for Antigravity 2.0 native integration:
+- `plugin.json`, `mcp_config.json`, `hooks.json`, `assets/logo.svg`
+- `bin/mcp-workspace-router.mjs` (Dynamic multi-workspace Stdio MCP router, `ws-<hash>:project-<n>` handle isolation, and `ui://beyond-simulator/studio.html` MCP App with one-click GUID ledger push)
+- `sidecars/web/sidecar.json`, `sidecars/web/main.mjs` (Dynamic per-workspace `beyond-simulator-web` supervisor & loopback same-origin CSP proxy)
+- `scripts/qxqy-hook-engine.mjs` (Real-time workspace state sync & 5 configurable physical workflow hard gates)
+- `scripts/sync-upstream-skills.mjs`, `scripts/install.ps1`, `scripts/install.sh`
+- `rules/AGENTS.md`
+- `skills/qxqy-game-studio/workflows/qxqy_studio_pipeline.py`
+- `tests/smoke.test.mjs`, `docs/`, `README.md`
