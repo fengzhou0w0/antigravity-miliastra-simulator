@@ -56,8 +56,11 @@ foreach ($d in $Dirs) {
     $srcDir = Join-Path $RepoRoot $d
     $dstDir = Join-Path $TargetDir $d
     if (Test-Path $srcDir) {
-        if (Test-Path $dstDir) { Remove-Item -Path $dstDir -Recurse -Force }
-        Copy-Item -Path $srcDir -Destination $dstDir -Recurse -Force
+        if ($d -in @("skills", "rules", "assets") -and (Test-Path $dstDir)) {
+            Remove-Item -Path $dstDir -Recurse -Force
+        }
+        New-Item -ItemType Directory -Force -Path $dstDir | Out-Null
+        Copy-Item -Path (Join-Path $srcDir "*") -Destination $dstDir -Recurse -Force
     }
 }
 
