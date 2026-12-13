@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "beyond-simulator": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/bin/mcp-workspace-router.mjs",
+        "--data-dir",
+        "${PLUGIN_DATA}"
+      ],
+      "env": {
+        "QXQY_SIDECAR_PROXY_URL": "http://127.0.0.1:4173"
+      }
+    }
+  }
+}

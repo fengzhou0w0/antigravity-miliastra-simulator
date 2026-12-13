@@ -1,0 +1,38 @@
+{
+  "beyond-simulator/workspace-and-workflow-guards": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./scripts/qxqy-hook-engine.mjs",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./scripts/qxqy-hook-engine.mjs",
+        "timeout": 5
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^(call_mcp_tool|mcp_beyond-simulator_.*|mcp_miliastra-toolbox_.*|read_file|edit_file|write_file|run_command)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/qxqy-hook-engine.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./scripts/qxqy-hook-engine.mjs",
+        "timeout": 5
+      }
+    ]
+  }
+}

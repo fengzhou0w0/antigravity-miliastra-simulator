@@ -1,0 +1,16 @@
+{
+  "name": "beyond-simulator",
+  "displayName": "千星奇域 2D+Lua 模拟器与游戏工作室",
+  "version": "1.0.0",
+  "description": "原神千星奇域 2D+Lua 游戏全栈制作工作室：内置多工作区自动绑定的 beyond-simulator MCP 路由网关、右侧可视化编辑器面板、七步 TDD 工作流物理硬门禁、GUID 一键回传校准、实机 default_import_file 热更新与 2D 图元美术构建技能集。",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Antigravity Miliastra Community (Built on duduk233/miliastra-beyond-simulator)"
+  },
+  "homepage": "https://ppt.070077.xyz/beyond-ai/index.html",
+  "suggestedPrompts": [
+    "在当前工作区做一个 30 秒点击星星加分的单人游戏。先给游戏卡片和策划案，确认后按七步制作并提供试玩页面。",
+    "打开千星模拟器工作台，读取当前工作区的 .save.json 存档并按 TDD 测试用例跑一遍手机与电脑双画布回归测试。",
+    "我已把 GIA 导入千星沙箱并拿到了新的客户端控件索引，帮我校准模拟器 GUID、语义同步所有 Lua 脚本并准备实机脚本更新。"
+  ]
+}

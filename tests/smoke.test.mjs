@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// End-to-end smoke test suite for antigravity-beyond-simulator
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(__dirname, '..');
+
+function runHook(payload, envExtra = {}) {
+  const out = execFileSync(process.execPath, [join(repoRoot, 'scripts', 'qxqy-hook-engine.mjs')], {
+    input: JSON.stringify(payload),
+    encoding: 'utf8',
+    env: { ...process.env, ...envExtra },
+  });
+  return JSON.parse(out.trim() || '{}');
+}
+
+function httpGet(port, path, headers = {}) {
+  return new Promise((resolveRes, reject) => {
+    const req = httpRequest({ host: '127.0.0.1', port, path, method: 'GET', headers, timeout: 5000 }, res => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', c => { body += c; });
+      res.on('end', () => resolveRes({ status: res.statusCode, headers: res.headers, body }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+test('1. Plugin JSON manifests and SPDX/GPL-3.0 compliance files are valid', () => {
+  for (const rel of ['plugin.json', 'mcp_config.json', 'hooks.json', 'sidecars/web/sidecar.json', 'package.json']) {
+    const parsed = JSON.parse(readFileSync(join(repoRoot, rel), 'utf8'));
+    assert.ok(parsed && typeof parsed === 'object', `${rel} must be valid JSON`);
+  }
+  const plugin = JSON.parse(readFileSync(join(repoRoot, 'plugin.json'), 'utf8'));
+  assert.equal(plugin.name, 'beyond-simulator');
+  assert.equal(plugin.suggestedPrompts.length, 3);
+  assert.ok(existsSync(join(repoRoot, 'LICENSE')), 'LICENSE must exist');
+  assert.ok(readFileSync(join(repoRoot, 'LICENSE'), 'utf8').includes('GNU GENERAL PUBLIC LICENSE'));
+  assert.ok(existsSync(join(repoRoot, 'THIRD_PARTY_NOTICES.md')));
+
+  // Ensure no hardcoded local user paths leaked into manifests
+  const mcpRaw = readFileSync(join(repoRoot, 'mcp_config.json'), 'utf8');
+  assert.ok(!mcpRaw.includes('Administrator'), 'mcp_config.json must not hardcode username');
+  assert.ok(!mcpRaw.includes('"variables"'), 'mcp_config.json must omit variables for auto-enable');
+});
+
+test('2. Hook engine enforces all 5 gates and respects .qxqy-gates.json override', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'qxqy-hook-test-'));
+  const dataDir = join(tmp, 'data');
+  const ws = join(tmp, 'game-a');
+  mkdirSync(join(ws, 'docs'), { recursive: true });
+  mkdirSync(join(ws, 'records'), { recursive: true });
+  writeFileSync(join(ws, 'docs', 'production-plan.md'), 'current_step: 2\nstatus: in_progress\n');
+
+  try {
+    // SessionStart syncs workspace
+    const ss = runHook({ hookEventName: 'SessionStart', conversationId: 'conv-1', workspacePaths: [ws] }, { PLUGIN_DATA: dataDir });
+    assert.deepEqual(ss, {});
+    const savedState = JSON.parse(readFileSync(join(dataDir, 'workspaces.json'), 'utf8'));
+    assert.equal(savedState.activeWorkspace, resolve(ws));
+
+    // Gate B: Steps 1-4 lock simulator
+    const gateB = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-1',
+      workspacePaths: [ws],
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'beyond-simulator_beyond-simulator', ToolName: 'qxqy_project_open', Arguments: {} } },
+    }, { PLUGIN_DATA: dataDir });
+    assert.equal(gateB.decision, 'deny');
+    assert.match(gateB.reason, /Step 2/);
+
+    // Gate C: 2D/3D knowledge isolation lock at step < 7
+    const gateC = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-1',
+      workspacePaths: [ws],
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'miliastra-toolbox_miliastra-toolbox', ToolName: 'rag_search', Arguments: { query: 'lua' } } },
+    }, { PLUGIN_DATA: dataDir });
+    assert.equal(gateC.decision, 'deny');
+    assert.match(gateC.reason, /2D\/3D/);
+
+    // Gate override: .qxqy-gates.json strictWorkflowGates=false relaxes Gate B
+    writeFileSync(join(ws, '.qxqy-gates.json'), JSON.stringify({ strictWorkflowGates: false }));
+    const gateBRelaxed = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-1',
+      workspacePaths: [ws],
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'beyond-simulator_beyond-simulator', ToolName: 'qxqy_project_open', Arguments: {} } },
+    }, { PLUGIN_DATA: dataDir });
+    assert.equal(gateBRelaxed.decision, 'allow');
+    rmSync(join(ws, '.qxqy-gates.json'));
+
+    // Gate A: Blind playtest sandbox lock blocks source read & click by name, allows pointer & MCP schema read
+    runHook({
+      hookEventName: 'PreInvocation',
+      invocationNum: 0,
+      conversationId: 'conv-blind',
+      workspacePaths: [ws],
+      lastUserInput: '[QXQY_BLIND_PLAYTEST_MODE]\n请直接开始玩',
+    }, { PLUGIN_DATA: dataDir });
+
+    const blindReadLua = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-blind',
+      workspacePaths: [ws],
+      toolCall: { name: 'read_file', args: { Path: join(ws, 'main.lua') } },
+    }, { PLUGIN_DATA: dataDir });
+    assert.equal(blindReadLua.decision, 'deny');
+
+    const blindClickByName = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-blind',
+      workspacePaths: [ws],
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'beyond-simulator_beyond-simulator', ToolName: 'qxqy_studio_play', Arguments: { action: 'click' } } },
+    }, { PLUGIN_DATA: dataDir });
+    assert.equal(blindClickByName.decision, 'deny');
+
+    const blindPointer = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-blind',
+      workspacePaths: [ws],
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'beyond-simulator_beyond-simulator', ToolName: 'qxqy_studio_play', Arguments: { action: 'pointer' } } },
+    }, { PLUGIN_DATA: dataDir });
+    // Still blocked by Gate B while step=2; advance to step=6 and retry
+    writeFileSync(join(ws, 'docs', 'production-plan.md'), 'current_step: 6\nstatus: in_progress\n');
+    const blindPointerStep6 = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-blind',
+      workspacePaths: [ws],
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'beyond-simulator_beyond-simulator', ToolName: 'qxqy_studio_play', Arguments: { action: 'pointer' } } },
+    }, { PLUGIN_DATA: dataDir });
+    assert.equal(blindPointerStep6.decision, 'allow');
+
+    // Gate D: Pending controlGuidChanges blocks script_sync apply
+    writeFileSync(join(ws, 'demo.save.json'), JSON.stringify({ controlGuidChanges: [{ id: 'c1', oldGuid: 1073741850, newGuid: 1073741999 }] }));
+    const gateD = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-1',
+      workspacePaths: [ws],
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'beyond-simulator_beyond-simulator', ToolName: 'qxqy_script_sync', Arguments: { action: 'apply' } } },
+    }, { PLUGIN_DATA: dataDir });
+    assert.equal(gateD.decision, 'deny');
+    assert.match(gateD.reason, /controlGuidChanges/);
+
+    // Gate E: Stop requires runtime=simulator evidence at Step 6, guarded by continuationActive
+    const gateEBlock = runHook({
+      hookEventName: 'Stop',
+      conversationId: 'conv-1',
+      workspacePaths: [ws],
+      terminationReason: 'NO_TOOL_CALL',
+      continuationActive: false,
+    }, { PLUGIN_DATA: dataDir });
+    assert.equal(gateEBlock.decision, 'continue');
+
+    const gateEGuard = runHook({
+      hookEventName: 'Stop',
+      conversationId: 'conv-1',
+      workspacePaths: [ws],
+      terminationReason: 'NO_TOOL_CALL',
+      continuationActive: true,
+    }, { PLUGIN_DATA: dataDir });
+    assert.deepEqual(gateEGuard, {});
+
+    writeFileSync(join(ws, 'records', 'playtest.md'), '- verified runtime=simulator\n');
+    const gateEPass = runHook({
+      hookEventName: 'Stop',
+      conversationId: 'conv-1',
+      workspacePaths: [ws],
+      terminationReason: 'NO_TOOL_CALL',
+      continuationActive: false,
+    }, { PLUGIN_DATA: dataDir });
+    assert.deepEqual(gateEPass, {});
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App resource', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'qxqy-router-test-'));
+  const dataDir = join(tmp, 'data');
+  const wsA = join(tmp, 'ws-a');
+  const wsB = join(tmp, 'ws-b');
+  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(wsA, { recursive: true });
+  mkdirSync(wsB, { recursive: true });
+  writeFileSync(join(dataDir, 'workspaces.json'), JSON.stringify({ activeWorkspace: wsA }));
+
+  const child = spawn(process.execPath, [join(repoRoot, 'bin', 'mcp-workspace-router.mjs'), '--data-dir', dataDir], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+
+  let buf = '';
+  const pending = new Map();
+  let nextId = 1;
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', chunk => {
+    buf += chunk;
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line) continue;
+      const msg = JSON.parse(line);
+      if (msg.id !== undefined && pending.has(msg.id)) {
+        const p = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.error) p.reject(new Error(msg.error.message));
+        else p.resolve(msg.result);
+      }
+    }
+  });
+
+  function rpc(method, params = {}) {
+    const id = nextId++;
+    return new Promise((res, rej) => {
+      pending.set(id, { resolve: res, reject: rej });
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+    });
+  }
+
+  try {
+    const init = await rpc('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'smoke', version: '1.0' } });
+    assert.equal(init.serverInfo.name, 'beyond-simulator-router');
+
+    const toolsRes = await rpc('tools/list');
+    const names = toolsRes.tools.map(t => t.name);
+    assert.ok(names.includes('qxqy_project_open'), 'must expose upstream qxqy_project_open');
+    assert.ok(names.includes('qxqy_workspace_status'), 'must expose router status tool');
+    assert.ok(names.includes('open_qxqy_studio'), 'must expose MCP App launcher');
+
+    const resRead = await rpc('resources/read', { uri: 'ui://beyond-simulator/studio.html' });
+    assert.equal(resRead.contents[0].mimeType, 'text/html;profile=mcp-app');
+    assert.ok(resRead.contents[0].text.includes('一键推送 GUID 账本给 AI'));
+
+    // Open project in wsA
+    const openA = await rpc('tools/call', { name: 'qxqy_project_open', arguments: {} });
+    const handleA = openA.structuredContent.handle;
+    assert.match(handleA, /^ws-[a-f0-9]{8}:project-1$/);
+
+    // Switch activeWorkspace to wsB via workspaces.json and open another project
+    writeFileSync(join(dataDir, 'workspaces.json'), JSON.stringify({ activeWorkspace: wsB }));
+    const openB = await rpc('tools/call', { name: 'qxqy_project_open', arguments: {} });
+    const handleB = openB.structuredContent.handle;
+    assert.match(handleB, /^ws-[a-f0-9]{8}:project-1$/);
+    assert.notEqual(handleA, handleB, 'multi-workspace handles must never collide');
+
+    // Verify Handle Affinity routes handleA back to wsA even while wsB is active
+    const getA = await rpc('tools/call', { name: 'qxqy_studio_get', arguments: { handle: handleA } });
+    assert.ok(!getA.isError);
+    const status = await rpc('tools/call', { name: 'qxqy_workspace_status', arguments: {} });
+    assert.equal(status.structuredContent.pooledBackends.length, 2);
+    assert.equal(status.structuredContent.activeHandles.length, 2);
+  } finally {
+    try { child.stdin.end(); } catch {}
+    await new Promise(r => {
+      const t = setTimeout(() => { try { child.kill(); } catch {} r(); }, 1500);
+      child.once('exit', () => { clearTimeout(t); r(); });
+    });
+    await new Promise(r => setTimeout(r, 250));
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test('4. Live Sidecar Loopback Proxy strips frame-ancestors CSP and blocks non-loopback Host', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'qxqy-sidecar-test-'));
+  const dataDir = join(tmp, 'data');
+  const ws = join(tmp, 'game');
+  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(ws, { recursive: true });
+  writeFileSync(join(dataDir, 'workspaces.json'), JSON.stringify({ activeWorkspace: ws }));
+
+  const proxyPort = 14173;
+  const backendBase = 14181;
+  const proc = spawn(process.execPath, [join(repoRoot, 'sidecars', 'web', 'main.mjs')], {
+    stdio: 'ignore',
+    windowsHide: true,
+    env: {
+      ...process.env,
+      PLUGIN_DATA: dataDir,
+      QXQY_PROXY_PORT: String(proxyPort),
+      QXQY_BACKEND_BASE_PORT: String(backendBase),
+    },
+  });
+
+  try {
+    // Wait for proxy listener
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try {
+        const res = await httpGet(proxyPort, '/health');
+        if (res.status === 200) { ready = true; break; }
+      } catch {}
+      await new Promise(r => setTimeout(r, 200));
+    }
+    assert.ok(ready, 'Sidecar proxy must respond 200 on /health');
+
+    const editorRes = await httpGet(proxyPort, '/editor');
+    assert.equal(editorRes.status, 200);
+    const csp = String(editorRes.headers['content-security-policy'] || '');
+    assert.ok(!/frame-ancestors\s+'none'/i.test(csp), `CSP must strip frame-ancestors 'none', got: ${csp}`);
+
+    const forbidden = await httpGet(proxyPort, '/health', { host: 'evil.example.com' });
+    assert.equal(forbidden.status, 403, 'Non-loopback Host header must be rejected');
+  } finally {
+    proc.kill();
+    await new Promise(r => setTimeout(r, 400));
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
