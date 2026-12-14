@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# macOS / Linux one-click installer for antigravity-beyond-simulator
+# macOS / Linux one-click installer for antigravity-miliastra-simulator
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TARGET_DIR="${1:-$HOME/.gemini/config/plugins/beyond-simulator}"
+TARGET_DIR="${1:-$HOME/.gemini/config/plugins/miliastra-simulator}"
 
 echo "==> [1/5] Checking Node.js >= 22..."
 NODE_MAJOR="$(node -v | sed -E 's/^v([0-9]+).*/\1/')"
@@ -39,4 +39,4 @@ cp "$REPO_ROOT/scripts/sync-upstream-skills.mjs" "$TARGET_DIR/scripts/sync-upstr
 chmod +x "$TARGET_DIR/bin/mcp-workspace-router.mjs" "$TARGET_DIR/sidecars/web/main.mjs" "$TARGET_DIR/scripts/qxqy-hook-engine.mjs"
 
 echo "==> [5/5] Done! Plugin installed at: $TARGET_DIR"
-echo "Manage in Antigravity Customizations: customization://beyond-simulator"
+echo "Manage in Antigravity Customizations: customization://miliastra-simulator"

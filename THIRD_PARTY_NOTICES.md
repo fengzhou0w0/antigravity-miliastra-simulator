@@ -1,6 +1,6 @@
 # Third-Party Notices & Attribution
 
-This project (`antigravity-beyond-simulator`) is licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [LICENSE](./LICENSE) for the full text.
+This project (**Antigravity Miliastra Simulator**, package `antigravity-miliastra-simulator`, plugin ID `miliastra-simulator`) is licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [LICENSE](./LICENSE) for the full text.
 
 It is an independent Antigravity 2.0 native adapter and workflow integration built around, referencing, and redistributing adapted skills from the following upstream open-source projects by **duduk233** (formerly GitHub user `1475505`):
 
@@ -28,7 +28,7 @@ It is an independent Antigravity 2.0 native adapter and workflow integration bui
 
 ---
 
-## 2. Upstream Projects Referenced / Integrated (Not Redistributed)
+## 2. Upstream Projects & Course Materials Referenced
 
 ### `dsh-plugin-miliastra-toolbox` & `Miliastra-toolbox`
 - **Author / Maintainer**: `duduk233`
@@ -44,8 +44,9 @@ It is an independent Antigravity 2.0 native adapter and workflow integration bui
 - **Online Tool**: https://qx-img.070077.xyz
 - **How Used Here**: Referenced in workflow documentation and automated via Antigravity's browser subagent for 2D primitive fitting and classic/over-limit `.gia` conversion. No source code is copied here.
 
-### Course Presentation Reference
+### Course Presentation Reference & Study Screenshots
 - **Document**: 《千星奇域2D游戏AI工作流》 — https://ppt.070077.xyz/beyond-ai/index.html
+- **Archived Reference Screenshots**: The 6 educational screenshots under `docs/research/images/` (`dsh_plugins.png`, `dsh_preset.png`, `sim_lua_editor.png`, `sim_gia_export.png`, `sim_guid_sync.png`, `sandbox_signal_graph.png`) were extracted from the public course presentation above strictly for research traceability and architectural comparison; copyright in the original presentation graphics and Miliastra Sandbox screenshots remains with their respective authors and HoYoverse / miHoYo.
 
 ---
 
@@ -53,10 +54,10 @@ It is an independent Antigravity 2.0 native adapter and workflow integration bui
 
 The following files were authored specifically for Antigravity 2.0 native integration:
 - `plugin.json`, `mcp_config.json`, `hooks.json`, `assets/logo.svg`
-- `bin/mcp-workspace-router.mjs` (Dynamic multi-workspace Stdio MCP router, `ws-<hash>:project-<n>` handle isolation, and `ui://beyond-simulator/studio.html` MCP App with one-click GUID ledger push)
+- `bin/mcp-workspace-router.mjs` (Dynamic multi-workspace Stdio MCP router, `ws-<hash>:project-<n>` handle isolation, and `ui://miliastra-simulator/studio.html` MCP App with one-click GUID ledger push)
 - `sidecars/web/sidecar.json`, `sidecars/web/main.mjs` (Dynamic per-workspace `beyond-simulator-web` supervisor & loopback same-origin CSP proxy)
 - `scripts/qxqy-hook-engine.mjs` (Real-time workspace state sync & 5 configurable physical workflow hard gates)
 - `scripts/sync-upstream-skills.mjs`, `scripts/install.ps1`, `scripts/install.sh`
 - `rules/AGENTS.md`
 - `skills/qxqy-game-studio/workflows/qxqy_studio_pipeline.py`
-- `tests/smoke.test.mjs`, `docs/`, `README.md`
+- `tests/smoke.test.mjs`, `docs/architecture.md`, `docs/research/` (research reports & orchestration scripts), `README.md`, `CHANGELOG.md`

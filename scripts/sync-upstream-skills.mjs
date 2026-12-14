@@ -94,7 +94,7 @@ description: >-
 ---
 
 > **Antigravity 动态路由适配提示**：
-> 1. 当前插件 \`beyond-simulator\` 已通过 \`hooks.json\` 自动绑定当前活跃工作区，传工作区内相对路径即可。
+> 1. 当前插件 \`miliastra-simulator\` 已通过 \`hooks.json\` 自动绑定当前活跃工作区，传工作区内相对路径即可。
 > 2. 首次访问存档调用 \`qxqy_project_open\` 获取带工作区命名空间的 \`handle\`（格式 \`ws-<hash>:project-<n>\`），后续所有工具均携带该 \`handle\`。
 > 3. MCP 与右侧 Web 编辑器分属双进程：AI 每次 \`qxqy_studio_patch\` 后请显式连调 \`qxqy_project_save\` + \`qxqy_preview_open({ path })\` 刷新预览；读取用户在编辑器手改后的存档前请先 \`qxqy_studio_load\` 重载磁盘快照。
 

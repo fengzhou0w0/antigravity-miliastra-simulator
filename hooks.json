@@ -1,5 +1,5 @@
 {
-  "beyond-simulator/workspace-and-workflow-guards": {
+  "miliastra-simulator/workspace-and-workflow-guards": {
     "enabled": true,
     "SessionStart": [
       {
@@ -17,7 +17,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "^(call_mcp_tool|mcp_beyond-simulator_.*|mcp_miliastra-toolbox_.*|read_file|edit_file|write_file|run_command)$",
+        "matcher": "^(call_mcp_tool|mcp_miliastra-simulator_.*|mcp_miliastra-toolbox_.*|read_file|edit_file|write_file|run_command)$",
         "hooks": [
           {
             "type": "command",

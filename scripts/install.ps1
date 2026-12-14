@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Windows one-click installer for antigravity-beyond-simulator -> ~/.gemini/config/plugins/beyond-simulator
+# Windows one-click installer for antigravity-miliastra-simulator -> ~/.gemini/config/plugins/miliastra-simulator
 param(
     [switch]$SkipNpmInstall,
     [switch]$SkipUpstreamSync,
-    [string]$TargetDir = (Join-Path $HOME ".gemini\config\plugins\beyond-simulator")
+    [string]$TargetDir = (Join-Path $HOME ".gemini\config\plugins\miliastra-simulator")
 )
 
 $ErrorActionPreference = "Stop"
@@ -78,7 +78,7 @@ if ($env:ANTIGRAVITY_CSRF_TOKEN) {
             "x-codeium-csrf-token" = $env:ANTIGRAVITY_CSRF_TOKEN
         }
         Invoke-RestMethod -Uri "http://$lsAddr/exa.language_server_pb.LanguageServerService/RefreshMcpServers" `
-            -Method Post -Headers $headers -Body '{"serverName":"beyond-simulator_beyond-simulator"}' -TimeoutSec 5 | Out-Null
+            -Method Post -Headers $headers -Body '{"serverName":"miliastra-simulator_miliastra-simulator"}' -TimeoutSec 5 | Out-Null
         Write-Host "    MCP hot-reload signal sent to $lsAddr." -ForegroundColor Green
     } catch {
         Write-Host "    Note: Language Server refresh skipped ($($_.Exception.Message))." -ForegroundColor Yellow
@@ -86,4 +86,4 @@ if ($env:ANTIGRAVITY_CSRF_TOKEN) {
 }
 
 Write-Host "`nDone! Plugin installed at: $TargetDir" -ForegroundColor Green
-Write-Host "Manage in Antigravity Customizations: customization://beyond-simulator" -ForegroundColor Cyan
+Write-Host "Manage in Antigravity Customizations: customization://miliastra-simulator" -ForegroundColor Cyan

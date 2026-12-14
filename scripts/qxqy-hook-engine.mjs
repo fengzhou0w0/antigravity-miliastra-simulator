@@ -107,7 +107,7 @@ function hasPendingGuidChanges(workspace, saveFiles) {
 const raw = readFileSync(0, 'utf8');
 const payload = raw.trim() ? JSON.parse(raw) : {};
 const event = String(payload.hookEventName || '');
-const dataDir = process.env.PLUGIN_DATA || join(homedir(), '.gemini', 'antigravity', 'plugin_data', 'beyond-simulator');
+const dataDir = process.env.PLUGIN_DATA || join(homedir(), '.gemini', 'antigravity', 'plugin_data', 'miliastra-simulator');
 mkdirSync(dataDir, { recursive: true });
 
 const defaultScratch = process.env.QXQY_DEFAULT_SCRATCH || join(homedir(), '.gemini', 'antigravity', 'scratch');
