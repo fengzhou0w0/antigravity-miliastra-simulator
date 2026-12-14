@@ -14,14 +14,19 @@ import {
   GIL_SCRIPT_GUID_MIN,
   WIRE_TYPE,
   buildGiaFromGilUnits,
+  buildGuidRemapLedger,
   buildSimulatorBridgeManifest,
+  calibrateLuaSourceGuids,
   catalogGilUiUnits,
   convertGiaToSimulatorSave,
   encodeField,
   encodePackedVarints,
+  exportGilReadonlyContext,
   extractGilLuaFiles,
+  extractGilReadonlyContext,
   extractGilUiBundle,
   formatRawProtobuf,
+  formatReadonlyContextLuaTemplate,
   injectGiaFileIntoGil,
   injectGiaIntoGil,
   inspectContainerHeader,
@@ -31,8 +36,10 @@ import {
   parseGiaUiPackage,
   parseGil,
   parseProtobuf,
+  parseRawF9,
   patchGil,
   patchGilFile,
+  resolveUnitDependencyClosure,
   unwrapContainer,
   verifyInjectedGil,
   verifyPatchedGil,
@@ -1127,6 +1134,418 @@ test('9. catalogGilUiUnits, extractGilUiBundle (.gia + .save.json + bridge + lua
     );
     assert.equal(cliInj.ok, true);
     assert.ok(existsSync(cliPatchedGil));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('10. Cross-template & grid-item recursive dependency closure + cross-.gil GUID remap fixup', () => {
+  const mkInfoGuid = guid =>
+    encodeField(502, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(11, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.VARINT, guid)),
+      encodeField(501, WIRE_TYPE.VARINT, 1),
+      encodeField(502, WIRE_TYPE.VARINT, 5),
+    ]));
+  const mkInfoIndex = idx =>
+    encodeField(502, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(12, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.VARINT, idx)),
+      encodeField(501, WIRE_TYPE.VARINT, 2),
+      encodeField(502, WIRE_TYPE.VARINT, 6),
+    ]));
+  const mkInfoRelated = (ids = []) =>
+    encodeField(502, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(14, WIRE_TYPE.LEN, ids.length ? encodeField(501, WIRE_TYPE.LEN, encodePackedVarints(ids)) : Buffer.alloc(0)),
+      encodeField(501, WIRE_TYPE.VARINT, 4),
+      encodeField(502, WIRE_TYPE.VARINT, 4),
+    ]));
+  const mkNameComp = name =>
+    encodeField(505, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(12, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.LEN, name)),
+      encodeField(501, WIRE_TYPE.VARINT, 2),
+      encodeField(502, WIRE_TYPE.VARINT, 15),
+    ]));
+  const mkKindComp = (k1, k2, extraDetail = Buffer.alloc(0)) =>
+    encodeField(505, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(501, WIRE_TYPE.VARINT, k1),
+      encodeField(502, WIRE_TYPE.VARINT, k2),
+      encodeField(503, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(502, WIRE_TYPE.VARINT, k2),
+        extraDetail,
+      ])),
+    ]));
+
+  const ID_LAYOUT = 1073741825;
+  const ID_SERVER_CONTAINER = 1073741900;
+  const ID_CLIENT_ROOT = 1073741901;
+  const ID_GRID = 1073741902;
+  const ID_TPL_A = 1073741910; // grid item template
+  const ID_TPL_A_REF = 1073741911; // template-ref widget inside TPL_A -> TPL_B
+  const ID_TPL_B = 1073741920; // leaf badge template
+  const ID_UNRELATED_TPL = 1073741930;
+
+  const wLayout = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, ID_LAYOUT),
+    mkInfoGuid(ID_LAYOUT),
+    encodeField(503, WIRE_TYPE.LEN, encodePackedVarints([ID_SERVER_CONTAINER])),
+    mkNameComp('默认布局'),
+    mkKindComp(1, 11),
+  ]);
+  const wServerContainer = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, ID_SERVER_CONTAINER),
+    mkInfoGuid(ID_SERVER_CONTAINER),
+    encodeField(504, WIRE_TYPE.VARINT, ID_LAYOUT),
+    mkNameComp('背包面板容器'),
+    mkKindComp(62, 82, encodeField(73, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.VARINT, ID_CLIENT_ROOT))),
+  ]);
+  const wClientRoot = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, ID_CLIENT_ROOT),
+    mkInfoGuid(ID_CLIENT_ROOT),
+    encodeField(503, WIRE_TYPE.LEN, encodePackedVarints([ID_GRID])),
+    mkNameComp('背包根节点'),
+    mkKindComp(4, 86),
+    mkKindComp(68, 91),
+  ]);
+  // GridView (kind=92) whose f80 gridView config references ID_TPL_A via f506
+  const gridViewPayload = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, 1),
+    encodeField(506, WIRE_TYPE.VARINT, ID_TPL_A),
+  ]);
+  const wGrid = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, ID_GRID),
+    mkInfoGuid(ID_GRID),
+    encodeField(504, WIRE_TYPE.VARINT, ID_CLIENT_ROOT),
+    mkNameComp('道具网格'),
+    mkKindComp(4, 86),
+    mkKindComp(69, 92, encodeField(80, WIRE_TYPE.LEN, gridViewPayload)),
+  ]);
+  // Template A (item card) containing a TemplateRef widget (kind=89, f77) pointing to Template B
+  const wTplA = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, ID_TPL_A),
+    mkInfoGuid(ID_TPL_A),
+    mkInfoIndex(1),
+    mkInfoRelated([ID_TPL_B]),
+    encodeField(503, WIRE_TYPE.LEN, encodePackedVarints([ID_TPL_A_REF])),
+    mkNameComp('道具卡片模板A'),
+    mkKindComp(4, 86),
+    mkKindComp(68, 91),
+  ]);
+  const wTplARef = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, ID_TPL_A_REF),
+    mkInfoGuid(ID_TPL_A_REF),
+    encodeField(504, WIRE_TYPE.VARINT, ID_TPL_A),
+    mkNameComp('角标引用控件'),
+    mkKindComp(4, 86),
+    mkKindComp(66, 89, encodeField(77, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.VARINT, ID_TPL_B))),
+  ]);
+  // Template B (leaf badge)
+  const wTplB = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, ID_TPL_B),
+    mkInfoGuid(ID_TPL_B),
+    mkInfoIndex(2),
+    mkInfoRelated([]),
+    mkNameComp('角标子模板B'),
+    mkKindComp(4, 86),
+    mkKindComp(68, 91),
+  ]);
+  // Unrelated template (should NOT be pulled into closure)
+  const wUnrelated = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, ID_UNRELATED_TPL),
+    mkInfoGuid(ID_UNRELATED_TPL),
+    mkInfoIndex(3),
+    mkInfoRelated([]),
+    mkNameComp('无关模板'),
+    mkKindComp(4, 86),
+    mkKindComp(68, 91),
+  ]);
+
+  const f9 = Buffer.concat([
+    encodeField(501, WIRE_TYPE.LEN, encodePackedVarints([ID_LAYOUT, ID_CLIENT_ROOT, ID_TPL_A, ID_TPL_B, ID_UNRELATED_TPL])),
+    encodeField(502, WIRE_TYPE.LEN, wLayout),
+    encodeField(502, WIRE_TYPE.LEN, wServerContainer),
+    encodeField(502, WIRE_TYPE.LEN, wClientRoot),
+    encodeField(502, WIRE_TYPE.LEN, wGrid),
+    encodeField(502, WIRE_TYPE.LEN, wTplA),
+    encodeField(502, WIRE_TYPE.LEN, wTplARef),
+    encodeField(502, WIRE_TYPE.LEN, wTplB),
+    encodeField(502, WIRE_TYPE.LEN, wUnrelated),
+  ]);
+  const srcGil = wrapContainer(
+    Buffer.concat([
+      encodeField(1, WIRE_TYPE.VARINT, 1073742000),
+      encodeField(2, WIRE_TYPE.LEN, '依赖闭包测试关'),
+      encodeField(9, WIRE_TYPE.LEN, f9),
+    ]),
+    { kind: CONTAINER_KIND.GIL }
+  );
+
+  // 10a. Extract ONLY '背包面板容器' -> closure must auto-include TPL_A (grid-item) and TPL_B (template-ref), excluding unrelated
+  const extracted = buildGiaFromGilUnits(srcGil, { names: ['背包面板容器'] });
+  const extractedUnitIds = extracted.selectedUnits.map(u => u.unitId);
+  assert.ok(extractedUnitIds.includes(`server-container:${ID_SERVER_CONTAINER}`));
+  assert.ok(extractedUnitIds.includes(`client-template:${ID_TPL_A}`), 'must auto-include grid item template A');
+  assert.ok(extractedUnitIds.includes(`client-template:${ID_TPL_B}`), 'must recursively auto-include nested template B');
+  assert.ok(!extractedUnitIds.includes(`client-template:${ID_UNRELATED_TPL}`), 'must not include unrelated template');
+  assert.equal(extracted.dependencyClosure.autoIncludedUnitIds.length, 2);
+
+  // 10b. Verify .save.json links grid.itemPrefabId & reference.referencedPrefabId to Authoring node IDs
+  const saveObj = convertGiaToSimulatorSave(extracted.giaBuffer);
+  const clientTpls = saveObj.assets.client.root.children;
+  const saveTplA = clientTpls.find(n => n.name === '道具卡片模板A');
+  const saveTplB = clientTpls.find(n => n.name === '角标子模板B');
+  const saveGrid = saveObj.assets.server.root.children[0].children[0];
+  const saveRef = saveTplA.children[0];
+  assert.equal(saveGrid.itemPrefabId, saveTplA.id);
+  assert.equal(saveRef.referencedPrefabId, saveTplB.id);
+
+  // 10c. Cross-.gil inject with forced remap-all -> grid f80 and ref f77 must remap to new GUIDs with zero dangling refs
+  const inj = injectGiaIntoGil(srcGil, extracted.giaBuffer, {
+    mode: 'add',
+    conflictPolicy: 'remap-all',
+  });
+  assert.equal(inj.verification.ok, true);
+  const newGridId = inj.report.widgetGuidRemap[String(ID_GRID)];
+  const newTplAId = inj.report.widgetGuidRemap[String(ID_TPL_A)];
+  const newTplARefId = inj.report.widgetGuidRemap[String(ID_TPL_A_REF)];
+  const newTplBId = inj.report.widgetGuidRemap[String(ID_TPL_B)];
+  assert.ok(newGridId && newTplAId && newTplARefId && newTplBId);
+
+  const patchedTop = parseProtobuf(unwrapContainer(inj.buffer).body);
+  const patchedF9 = parseRawF9(patchedTop.find(f => f.fieldNum === 9).value);
+  assert.deepEqual(patchedF9.widgetById.get(newGridId).gridItemTemplateIds, [newTplAId]);
+  assert.deepEqual(patchedF9.widgetById.get(newTplARefId).templateRefIds, [newTplBId]);
+  assert.deepEqual(patchedF9.widgetById.get(newTplAId).infoRelatedGuids, [newTplBId]);
+});
+
+test('11. Post-remap structured GUID ledger & semantic Lua source calibration', () => {
+  const oldTpl = 1073741854;
+  const newTpl = 1073742111;
+  const luaSrc = [
+    '-- comment mentioning old guid 1073741854 must never change',
+    'local CARD_TEMPLATE_GUID = 1073741854',
+    'local instanceId = 1073741854 -- runtime instance id guard',
+    'local width = 100',
+    'local ctrl = game.InstantiateClientUIControl(1073741854, parent)',
+    'local mystery = 1073741854',
+  ].join('\n');
+
+  // Safe mode: calibrates CARD_TEMPLATE_GUID & InstantiateClientUIControl, skips comment & instanceId, warns on bare mystery
+  const safeRes = calibrateLuaSourceGuids(luaSrc, new Map([[oldTpl, newTpl]]), {
+    mode: 'safe',
+    relPath: 'src/shop.lua',
+  });
+  assert.equal(safeRes.changed, true);
+  assert.equal(safeRes.replaced.length, 2);
+  assert.equal(safeRes.skipped.length, 1);
+  assert.equal(safeRes.uncalibrated.length, 1);
+  assert.equal(safeRes.uncalibrated[0].line, 6);
+  assert.ok(safeRes.source.includes('-- comment mentioning old guid 1073741854'));
+  assert.ok(safeRes.source.includes(`local CARD_TEMPLATE_GUID = ${newTpl}`));
+  assert.ok(safeRes.source.includes(`local instanceId = ${oldTpl}`));
+  assert.ok(safeRes.source.includes(`game.InstantiateClientUIControl(${newTpl}, parent)`));
+  assert.ok(safeRes.source.includes(`local mystery = ${oldTpl}`));
+
+  // All mode: also calibrates bare exact GUID literal, still protects runtime instanceId & comment
+  const allRes = calibrateLuaSourceGuids(luaSrc, new Map([[oldTpl, newTpl]]), {
+    mode: 'all',
+    relPath: 'src/shop.lua',
+  });
+  assert.equal(allRes.replaced.length, 3);
+  assert.equal(allRes.uncalibrated.length, 0);
+  assert.ok(allRes.source.includes(`local mystery = ${newTpl}`));
+  assert.ok(allRes.source.includes(`local instanceId = ${oldTpl}`));
+
+  // End-to-end inside injectGiaIntoGil with collision remap
+  const mkInfoGuid = guid =>
+    encodeField(502, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(11, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.VARINT, guid)),
+      encodeField(501, WIRE_TYPE.VARINT, 1),
+      encodeField(502, WIRE_TYPE.VARINT, 5),
+    ]));
+  const mkInfoIndex = idx =>
+    encodeField(502, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(12, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.VARINT, idx)),
+      encodeField(501, WIRE_TYPE.VARINT, 2),
+      encodeField(502, WIRE_TYPE.VARINT, 6),
+    ]));
+  const mkName = n => encodeField(505, WIRE_TYPE.LEN, encodeField(12, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.LEN, n)));
+  const f74Mount = encodeField(505, WIRE_TYPE.LEN, encodeField(503, WIRE_TYPE.LEN, encodeField(74, WIRE_TYPE.LEN, Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, 1),
+    encodeField(502, WIRE_TYPE.LEN, encodeField(1, WIRE_TYPE.LEN, encodeField(1, WIRE_TYPE.VARINT, 1073741860))),
+  ]))));
+  const wLayout = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, 1073741825),
+    mkInfoGuid(1073741825),
+    mkName('默认布局'),
+    encodeField(505, WIRE_TYPE.LEN, encodeField(503, WIRE_TYPE.LEN, encodeField(502, WIRE_TYPE.VARINT, 11))),
+  ]);
+  const wTpl = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, oldTpl),
+    mkInfoGuid(oldTpl),
+    mkInfoIndex(1),
+    mkName('商品卡片'),
+    encodeField(505, WIRE_TYPE.LEN, encodeField(503, WIRE_TYPE.LEN, encodeField(502, WIRE_TYPE.VARINT, 86))),
+    encodeField(505, WIRE_TYPE.LEN, encodeField(503, WIRE_TYPE.LEN, encodeField(502, WIRE_TYPE.VARINT, 91))),
+    f74Mount,
+  ]);
+  const scriptEntry = Buffer.concat([
+    encodeField(1, WIRE_TYPE.VARINT, 1073741860),
+    encodeField(2, WIRE_TYPE.LEN, 'shop'),
+    encodeField(3, WIRE_TYPE.LEN, 'src/shop.lua'),
+    encodeField(5, WIRE_TYPE.LEN, luaSrc),
+  ]);
+  const gilBuf = wrapContainer(
+    Buffer.concat([
+      encodeField(1, WIRE_TYPE.VARINT, 1073742001),
+      encodeField(2, WIRE_TYPE.LEN, '校准测试关'),
+      encodeField(9, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(501, WIRE_TYPE.LEN, encodePackedVarints([1073741825, oldTpl])),
+        encodeField(502, WIRE_TYPE.LEN, wLayout),
+        encodeField(502, WIRE_TYPE.LEN, wTpl),
+      ])),
+      encodeField(50, WIRE_TYPE.LEN, encodeField(1, WIRE_TYPE.LEN, scriptEntry)),
+    ]),
+    { kind: CONTAINER_KIND.GIL }
+  );
+  const gia = buildGiaFromGilUnits(gilBuf, { names: ['商品卡片'] });
+  const inj = injectGiaIntoGil(gilBuf, gia.giaBuffer, {
+    mode: 'add',
+    conflictPolicy: 'remap-all',
+    autoCalibrateLua: 'safe',
+  });
+  assert.equal(inj.verification.ok, true);
+  assert.equal(inj.report.guidRemapLedger.hasRemaps, true);
+  assert.equal(inj.report.guidRemapLedger.controlChanges.length, 1);
+  assert.equal(inj.report.luaCalibration.totalReplaced, 2);
+  assert.equal(inj.report.luaCalibration.totalUncalibrated, 1);
+  assert.ok(inj.report.luaCalibration.calibrationPrompt.includes('1073741854'));
+  const remappedTplId = inj.report.widgetGuidRemap[String(oldTpl)];
+  const parsedOut = parseGil(inj.buffer);
+  const outScript = parsedOut.scripts.find(s => s.relPath === 'src/shop.lua');
+  assert.ok(outScript.source.includes(`local CARD_TEMPLATE_GUID = ${remappedTplId}`));
+  assert.ok(outScript.source.includes(`local instanceId = ${oldTpl}`));
+});
+
+test('12. Read-only .gil server custom variables, signals, localization, global audio & CLI export', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'qxqy-readonly-ctx-'));
+  try {
+    // f5 SceneEntities with custom variable behavior (f1=1, f11 -> repeated f1 var)
+    const varGold = Buffer.concat([
+      encodeField(2, WIRE_TYPE.LEN, 'player_gold'),
+      encodeField(3, WIRE_TYPE.VARINT, 3), // Int
+      encodeField(6, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(1, WIRE_TYPE.VARINT, 3),
+        encodeField(2, WIRE_TYPE.VARINT, 500),
+      ])),
+    ]);
+    const varTitle = Buffer.concat([
+      encodeField(2, WIRE_TYPE.LEN, 'stage_title'),
+      encodeField(3, WIRE_TYPE.VARINT, 6), // String
+      encodeField(6, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(1, WIRE_TYPE.VARINT, 6),
+        encodeField(2, WIRE_TYPE.LEN, '试炼场'),
+      ])),
+    ]);
+    const behCustomVars = Buffer.concat([
+      encodeField(1, WIRE_TYPE.VARINT, 1),
+      encodeField(2, WIRE_TYPE.VARINT, 1),
+      encodeField(11, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(1, WIRE_TYPE.LEN, varGold),
+        encodeField(1, WIRE_TYPE.LEN, varTitle),
+      ])),
+    ]);
+    const entityRec = Buffer.concat([
+      encodeField(1, WIRE_TYPE.VARINT, 10001),
+      encodeField(2, WIRE_TYPE.LEN, '关卡实体'),
+      encodeField(7, WIRE_TYPE.LEN, behCustomVars),
+    ]);
+    const f5Bytes = encodeField(1, WIRE_TYPE.LEN, entityRec);
+
+    // f10 ServerNodeGraphs signal table (f5 -> repeated f1 signal record)
+    const sigRec = Buffer.concat([
+      encodeField(1, WIRE_TYPE.VARINT, 9001),
+      encodeField(2, WIRE_TYPE.LEN, 'SIG_OPEN_SHOP'),
+      encodeField(4, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(1, WIRE_TYPE.LEN, 'shopId'),
+        encodeField(2, WIRE_TYPE.VARINT, 3),
+      ])),
+    ]);
+    const f10Bytes = encodeField(5, WIRE_TYPE.LEN, encodeField(1, WIRE_TYPE.LEN, sigRec));
+
+    // f35 Localization (7.2.0 editor layout f1.f1.{repeated f1: entry, f2: langVer, f3: enabledLangs})
+    const locEntry = Buffer.concat([
+      encodeField(1, WIRE_TYPE.LEN, 'UI_SHOP_TITLE'),
+      encodeField(2, WIRE_TYPE.LEN, '星域商店'),
+      encodeField(501, WIRE_TYPE.LEN, Buffer.from([2])),
+    ]);
+    const f35Inner = Buffer.concat([
+      encodeField(1, WIRE_TYPE.LEN, locEntry),
+      encodeField(2, WIRE_TYPE.VARINT, 2),
+      encodeField(3, WIRE_TYPE.LEN, encodePackedVarints([1, 2])),
+    ]);
+    const f35Bytes = encodeField(1, WIRE_TYPE.LEN, encodeField(1, WIRE_TYPE.LEN, f35Inner));
+
+    // f23 GlobalAudio
+    const fadeBuf = Buffer.alloc(4);
+    fadeBuf.writeFloatLE(1500, 0);
+    const f23Bytes = Buffer.concat([
+      encodeField(1, WIRE_TYPE.VARINT, 88001),
+      encodeField(3, WIRE_TYPE.FIXED32, fadeBuf),
+    ]);
+
+    // f12 GlobalTimers
+    const f12Bytes = encodeField(1, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(1, WIRE_TYPE.VARINT, 7701),
+      encodeField(2, WIRE_TYPE.LEN, 'ROUND_COUNTDOWN'),
+    ]));
+
+    const gilBuf = wrapContainer(
+      Buffer.concat([
+        encodeField(1, WIRE_TYPE.VARINT, 1073742002),
+        encodeField(2, WIRE_TYPE.LEN, '只读对账测试关'),
+        encodeField(5, WIRE_TYPE.LEN, f5Bytes),
+        encodeField(10, WIRE_TYPE.LEN, f10Bytes),
+        encodeField(12, WIRE_TYPE.LEN, f12Bytes),
+        encodeField(23, WIRE_TYPE.LEN, f23Bytes),
+        encodeField(35, WIRE_TYPE.LEN, f35Bytes),
+      ]),
+      { kind: CONTAINER_KIND.GIL }
+    );
+
+    const ctx = extractGilReadonlyContext(gilBuf);
+    assert.equal(ctx.summary.uniqueCustomVariableCount, 2);
+    assert.deepEqual(ctx.customVariables.uniqueNames, ['player_gold', 'stage_title']);
+    assert.equal(ctx.signals.count, 1);
+    assert.equal(ctx.signals.entries[0].name, 'SIG_OPEN_SHOP');
+    assert.equal(ctx.signals.entries[0].params[0].name, 'shopId');
+    assert.equal(ctx.localization.count, 1);
+    assert.equal(ctx.localization.entries[0].key, 'UI_SHOP_TITLE');
+    assert.equal(ctx.localization.entries[0].previewText, '星域商店');
+    assert.equal(ctx.globalAudio.count, 1);
+    assert.equal(ctx.globalAudio.audioIds[0], 88001);
+    assert.equal(ctx.globalTimers.names[0], 'ROUND_COUNTDOWN');
+
+    const luaRef = formatReadonlyContextLuaTemplate(ctx);
+    assert.ok(luaRef.includes('SIG_OPEN_SHOP'));
+    assert.ok(luaRef.includes('player_gold'));
+    assert.ok(luaRef.includes('UI_SHOP_TITLE'));
+    assert.ok(luaRef.includes('88001'));
+
+    // CLI readonly-context end-to-end
+    const gilPath = join(tmp, 'ctx.gil');
+    const jsonOut = join(tmp, 'ctx.json');
+    const luaOut = join(tmp, 'stage-ref.lua');
+    writeFileSync(gilPath, gilBuf);
+    const cliPath = join(repoRoot, 'lib', 'gil-parser', 'cli.mjs');
+    const cliRes = JSON.parse(
+      execFileSync(
+        process.execPath,
+        [cliPath, 'readonly-context', gilPath, '--out', jsonOut, '--lua-out', luaOut],
+        { encoding: 'utf8' }
+      )
+    );
+    assert.equal(cliRes.ok, true);
+    assert.ok(existsSync(jsonOut));
+    assert.ok(existsSync(luaOut));
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

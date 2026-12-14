@@ -8,9 +8,18 @@ import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   catalogGilUiUnits,
+  exportGilReadonlyContext,
+  extractGilReadonlyContext,
   extractGilUiBundle,
+  formatReadonlyContextLuaTemplate,
   injectGiaIntoGil,
 } from '../lib/gil-parser/index.mjs';
+import {
+  buildGilWorkbenchState,
+  queryWebJson,
+  rememberTargetGil,
+} from '../lib/gil-workbench/state.mjs';
+import { renderStudioAppHtml } from '../lib/gil-workbench/studio-app-html.mjs';
 
 const STUDIO_RESOURCE_URI = 'ui://miliastra-simulator/studio.html';
 const SUPPORTED_PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -347,6 +356,104 @@ const routerExtraTools = [
     _meta: { ui: { visibility: ['app'] } },
   },
   {
+    name: 'app_gil_workbench_state',
+    description: 'App-only helper for the right-hand .gil visual workbench to query available .gil files, active target overview, current save provenance, and placement intent.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        saveRelPath: { type: 'string' },
+      },
+      additionalProperties: false,
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: 'app_gil_set_target',
+    description: 'App-only helper to switch or attach a local .gil file and remember it in recent history.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        gilPath: { type: 'string' },
+      },
+      required: ['gilPath'],
+      additionalProperties: false,
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: 'app_gil_extract_and_open',
+    description: 'App-only helper to extract selected UI units from the target .gil and immediately open the generated .save.json in beyond-simulator-web.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        gilPath: { type: 'string' },
+        unitIds: { type: 'array', items: { type: 'string' } },
+        includeAllScripts: { type: 'boolean' },
+        includeReferencedTemplates: { type: 'boolean' },
+      },
+      required: ['gilPath', 'unitIds'],
+      additionalProperties: false,
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: 'app_gil_inject_current',
+    description: 'App-only helper to export the current .save.json via upstream simulator and inject it losslessly into the active target .gil.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        targetGilPath: { type: 'string' },
+        saveRelPath: { type: 'string' },
+        outputGilPath: { type: 'string' },
+        autoCalibrateLua: { type: 'string', enum: ['safe', 'all', 'none'] },
+        forceIgnorePendingGuids: { type: 'boolean' },
+      },
+      required: ['targetGilPath', 'saveRelPath'],
+      additionalProperties: false,
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: 'app_gil_export_readonly_context',
+    description: 'App-only helper to export read-only server variables, signals, localization keys, and audio IDs from the target .gil into the active workspace.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        gilPath: { type: 'string' },
+      },
+      required: ['gilPath'],
+      additionalProperties: false,
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: 'qxqy_gil_readonly_context',
+    description: '只读解析目标 .gil 关卡存档中的既有服务端自定义变量定义（f4/f5）、信号清单（f10）、多语言本地化 Key（f35）、全局音效（f23）与全局计时器（f12），并支持导出 JSON 对账清单或可直接参考的 Lua 常量模板。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        gilPath: {
+          type: 'string',
+          description: '目标 .gil 文件路径（支持绝对路径或相对当前工作区路径）。',
+        },
+        jsonOutPath: {
+          type: 'string',
+          description: '可选：导出结构化 JSON 对账清单的文件路径。',
+        },
+        luaOutPath: {
+          type: 'string',
+          description: '可选：导出只读 Lua 常量参考模板（StageRef）的文件路径。',
+        },
+        includeLuaTemplate: {
+          type: 'boolean',
+          description: '是否在返回结果中附带 Lua 参考模板源码（默认 true）。',
+        },
+      },
+      required: ['gilPath'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'qxqy_gil_inspect_ui',
     description: '解析指定 .gil 关卡存档中的 f9 客户端 UI 控件树与 f50 脚本，按功能拆组列出可独立提取的服务端「客户端控件容器」、客户端控件模板、挂载脚本及受保护的内置 HUD 布局。',
     inputSchema: {
@@ -398,6 +505,10 @@ const routerExtraTools = [
         all: {
           type: 'boolean',
           description: '是否提取该 .gil 全部可提取客户端 UI（默认 false；未指定任何筛选条件时自动提取全部）。',
+        },
+        includeReferencedTemplates: {
+          type: 'boolean',
+          description: '是否自动递归纳入被模板引用控件(89)与网格视窗列表项(92)引用的全部子模板（默认 true，防止跨关悬空引用）。',
         },
         includeAllScripts: {
           type: 'boolean',
@@ -479,6 +590,15 @@ const routerExtraTools = [
           type: 'boolean',
           description: '是否同步 .gia 内的 Lua 脚本到 .gil f50 并对齐 f74 挂载（默认 true）。',
         },
+        autoCalibrateLua: {
+          type: 'string',
+          enum: ['safe', 'all', 'none'],
+          description: '发生 GUID 碰撞重映射后，对配套置入 Lua 源码的语义校准策略：safe（默认，自动校准高置信度模板/控件常量与 API 参数，模糊裸数字保留提醒）、all（校准所有精确 GUID 字面量，仍跳过运行时实例 ID）、none（仅扫描提醒）。',
+        },
+        writeRemapLedger: {
+          type: 'boolean',
+          description: '发生 GUID 重映射且非 dryRun 时，是否在输出 .gil 同目录自动写出 <原名>.guid-remap-ledger.json 映射账本（默认 true）。',
+        },
         preserveUnknownComponents: {
           type: 'boolean',
           description: '原位更新时是否从 bridgePath 快照保留模拟器未覆盖的未知原生 f505 组件（默认 true）。',
@@ -501,134 +621,6 @@ const routerExtraTools = [
     },
   },
 ];
-
-function renderMcpAppHtml(proxyOrigin) {
-  return `<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8" />
-<title>千星奇域 2D+Lua 模拟器</title>
-<style>
-  :root { color-scheme: light dark; }
-  body { margin: 0; padding: 0; display: flex; flex-direction: column; height: 100vh; background: var(--color-background-primary, #18181b); color: var(--color-text-primary, #f4f4f5); font-family: var(--font-sans, system-ui, sans-serif); overflow: hidden; }
-  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; background: var(--color-background-secondary, #27272a); border-bottom: 1px solid var(--color-border-primary, #3f3f46); font-size: 12px; flex-shrink: 0; }
-  .left, .right { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .ws { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; opacity: 0.85; font-family: monospace; }
-  button { cursor: pointer; border: 1px solid var(--color-border-primary, #52525b); background: var(--color-background-primary, #18181b); color: var(--color-text-primary, #f4f4f5); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
-  button.primary { background: #4f46e5; border-color: #6366f1; color: #fff; font-weight: 500; }
-  button:hover { opacity: 0.92; }
-  .status { font-size: 11px; opacity: 0.8; }
-  iframe { flex: 1; width: 100%; border: 0; background: #09090b; }
-</style>
-</head>
-<body>
-  <div class="toolbar">
-    <div class="left">
-      <strong>千星模拟器</strong>
-      <span id="ws-path" class="ws">加载工作区中...</span>
-      <button id="btn-mode-editor" type="button">编辑器 (/editor)</button>
-      <button id="btn-mode-preview" type="button">实时预览 (/)</button>
-    </div>
-    <div class="right">
-      <span id="status-msg" class="status"></span>
-      <button id="btn-sync-guid" class="primary" type="button" title="读取当前已保存存档中的 controlGuidChanges 并一键发给当前对话 AI 完成语义级 Lua 索引同步">一键推送 GUID 账本给 AI</button>
-    </div>
-  </div>
-  <iframe id="sim-frame" src="${proxyOrigin}/editor" allow="autoplay; clipboard-read; clipboard-write"></iframe>
-  <script>
-    (function() {
-      const PROXY = ${JSON.stringify(proxyOrigin)};
-      const frame = document.getElementById('sim-frame');
-      const wsEl = document.getElementById('ws-path');
-      const statusEl = document.getElementById('status-msg');
-      const btnGuid = document.getElementById('btn-sync-guid');
-      let nextId = 1;
-      const pending = new Map();
-      let hostCaps = {};
-
-      function rpcCall(method, params) {
-        const id = nextId++;
-        return new Promise((resolve, reject) => {
-          pending.set(id, { resolve, reject });
-          window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
-        });
-      }
-      function rpcNotify(method, params) {
-        window.parent.postMessage({ jsonrpc: '2.0', method, params }, '*');
-      }
-
-      window.addEventListener('message', (ev) => {
-        const msg = ev.data;
-        if (!msg || msg.jsonrpc !== '2.0') return;
-        if (msg.id !== undefined && pending.has(msg.id)) {
-          const p = pending.get(msg.id);
-          pending.delete(msg.id);
-          if (msg.error) p.reject(msg.error); else p.resolve(msg.result);
-          return;
-        }
-        if (msg.method === 'ui/notifications/tool-result') {
-          const sc = msg.params?.structuredContent;
-          if (sc?.activeWorkspace) wsEl.textContent = sc.activeWorkspace;
-          if (sc?.studioUrl) frame.src = sc.studioUrl;
-        }
-        if (msg.method === 'ui/notifications/host-context-changed') {
-          const vars = msg.params?.styles?.variables || {};
-          for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(k, v);
-        }
-      });
-
-      document.getElementById('btn-mode-editor').onclick = () => { frame.src = PROXY + '/editor'; };
-      document.getElementById('btn-mode-preview').onclick = () => { frame.src = PROXY + '/'; };
-
-      btnGuid.onclick = async () => {
-        statusEl.textContent = '检查账本...';
-        try {
-          const res = await rpcCall('tools/call', { name: 'app_read_guid_ledger', arguments: {} });
-          const sc = res?.structuredContent || {};
-          if (sc.activeWorkspace) wsEl.textContent = sc.activeWorkspace;
-          const ledgers = sc.ledgers || [];
-          if (!ledgers.length) {
-            statusEl.textContent = '未发现待同步 GUID（请先在编辑器点保存存档）';
-            return;
-          }
-          const summary = ledgers.map(l => l.archivePath + ' (' + l.changeCount + ' 项索引变更)').join(', ');
-          const promptText = '我已在模拟器修改并保存了客户端控件索引（' + summary + '）。请重新从磁盘加载该存档，读取顶层 controlGuidChanges，按 qxqy-simulator 规范语义同步存档内联 scripts[].source 与工作区 .lua 源文件中的模板索引引用，核验无残留后执行 acknowledgeControlGuidChanges、保存存档并调用 qxqy_preview_open 刷新预览。';
-          if (hostCaps.message) {
-            await rpcCall('ui/message', { role: 'user', content: [{ type: 'text', text: promptText }] });
-            statusEl.textContent = '已发送同步指令到对话！';
-          } else if (hostCaps.updateModelContext) {
-            await rpcCall('ui/update-model-context', {
-              content: [{ type: 'text', text: promptText, _meta: { 'com.google.antigravity/ui': { label: '待同步 GUID 账本: ' + summary } } }]
-            });
-            statusEl.textContent = '已挂载上下文胶囊到输入框！';
-          } else {
-            await navigator.clipboard.writeText(promptText);
-            statusEl.textContent = '已复制同步提示词到剪贴板';
-          }
-        } catch (e) {
-          statusEl.textContent = '读取失败: ' + (e?.message || e);
-        }
-      };
-
-      rpcCall('ui/initialize', {
-        protocolVersion: '2025-06-18',
-        appInfo: { name: 'qxqy-studio-mcp-app', version: '1.0.0' },
-        appCapabilities: {}
-      }).then((init) => {
-        hostCaps = init?.hostCapabilities || {};
-        if (!hostCaps.message && !hostCaps.updateModelContext) btnGuid.style.display = 'none';
-        const vars = init?.hostContext?.styles?.variables || {};
-        for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(k, v);
-        rpcNotify('ui/notifications/initialized', {});
-        return rpcCall('tools/call', { name: 'app_read_guid_ledger', arguments: {} });
-      }).then((res) => {
-        if (res?.structuredContent?.activeWorkspace) wsEl.textContent = res.structuredContent.activeWorkspace;
-      }).catch(() => {});
-    })();
-  </script>
-</body>
-</html>`;
-}
 
 function send(msg) {
   process.stdout.write(JSON.stringify(msg) + '\n');
@@ -691,7 +683,7 @@ async function handleRpc(req) {
         {
           uri: STUDIO_RESOURCE_URI,
           mimeType: 'text/html;profile=mcp-app',
-          text: renderMcpAppHtml(proxyOrigin),
+          text: renderStudioAppHtml(proxyOrigin),
           _meta: {
             ui: {
               prefersBorder: false,
@@ -750,6 +742,337 @@ async function handleRpc(req) {
       });
     }
 
+    if (name === 'app_gil_workbench_state') {
+      const info = getActiveWorkspaceInfo();
+      const proxyOrigin = getProxyOrigin(info.raw);
+      const state = await buildGilWorkbenchState({
+        dataDir,
+        workspace: info.workspace,
+        webOrigin: proxyOrigin,
+      });
+      if (typeof args.saveRelPath === 'string' && args.saveRelPath.trim()) {
+        const overrideAbs = isAbsolute(args.saveRelPath)
+          ? resolve(args.saveRelPath)
+          : resolve(info.workspace, args.saveRelPath);
+        if (existsSync(overrideAbs)) {
+          // Re-run with a synthetic state override if user picked a different save in dropdown
+          const refreshed = await buildGilWorkbenchState({
+            dataDir,
+            workspace: info.workspace,
+            webOrigin: null,
+          });
+          // Re-evaluate provenance for the chosen save by matching against availableSaves
+          const matchedSave = refreshed.availableSaves.find(s => resolve(info.workspace, s.relPath) === overrideAbs);
+          if (matchedSave && state.currentSave?.absPath !== overrideAbs) {
+            const parsedSave = JSON.parse(readFileSync(overrideAbs, 'utf8'));
+            const pendingChanges = Array.isArray(parsedSave?.controlGuidChanges) ? parsedSave.controlGuidChanges : [];
+            state.currentSave = {
+              absPath: overrideAbs,
+              relPath: normalizeRelativeArg(info.workspace, overrideAbs),
+              name: parsedSave?.meta?.name || basename(overrideAbs, '.save.json'),
+              activeAssetType: parsedSave?.activeAssetType || 'server-control-template',
+              pendingGuidChangeCount: pendingChanges.length,
+              pendingGuidChanges: pendingChanges,
+            };
+            const sibBridge = join(dirname(overrideAbs), 'gil-ui-bridge.json');
+            if (existsSync(sibBridge)) {
+              try {
+                const m = JSON.parse(readFileSync(sibBridge, 'utf8'));
+                if (m?.format === 'qxqy-gil-ui-bridge') {
+                  const units = Array.isArray(m.units) ? m.units : [];
+                  state.provenance = {
+                    originType: 'gil-extracted',
+                    label: `提取自 ${m.sourceGil?.levelName || (m.sourceGil?.path ? basename(m.sourceGil.path) : '未知 .gil')}`,
+                    sourceGilPath: m.sourceGil?.path || null,
+                    sourceGilLevelName: m.sourceGil?.levelName || null,
+                    sourceGilSha256: m.sourceGil?.sha256 || null,
+                    unitNames: units.filter(u => !u.autoIncluded).map(u => u.name),
+                    autoIncludedUnitNames: units.filter(u => u.autoIncluded).map(u => u.name),
+                    unitIds: units.map(u => u.unitId),
+                    bridgePath: sibBridge,
+                    bridgeRelPath: normalizeRelativeArg(info.workspace, sibBridge),
+                  };
+                  const samePath = Boolean(
+                    m.sourceGil?.path &&
+                    state.targetGil?.path &&
+                    (process.platform === 'win32'
+                      ? resolve(m.sourceGil.path).toLowerCase() === resolve(state.targetGil.path).toLowerCase()
+                      : resolve(m.sourceGil.path) === resolve(state.targetGil.path))
+                  );
+                  const sameSha = Boolean(m.sourceGil?.sha256 && state.targetGil?.sha256 && m.sourceGil.sha256 === state.targetGil.sha256);
+                  state.placementIntent = (samePath || sameSha)
+                    ? {
+                        mode: 'replace',
+                        kind: 'in-place-replace',
+                        sameSourceGil: true,
+                        title: '原位回写（保留原 GUID 与布局槽位）',
+                        description: `当前存档与目标 .gil 同源，将使用 ${state.provenance.bridgeRelPath} 原位无损替换对应 UI 单元并保留原始 GUID。`,
+                      }
+                    : {
+                        mode: 'add',
+                        kind: 'cross-stage-add',
+                        sameSourceGil: false,
+                        title: '跨关置入（新增并自动处理 GUID 冲突）',
+                        description: '来源 .gil 与当前目标 .gil 不同，将以新增模式置入并自动处理 GUID 碰撞重映射与 Lua 校准。',
+                      };
+                }
+              } catch {}
+            } else {
+              state.provenance = {
+                originType: 'new-project',
+                label: '新建工程（独立绘制，无 .gil 提取溯源）',
+                sourceGilPath: null,
+                sourceGilLevelName: null,
+                sourceGilSha256: null,
+                unitNames: [],
+                autoIncludedUnitNames: [],
+                unitIds: [],
+                bridgePath: null,
+                bridgeRelPath: null,
+              };
+              state.placementIntent = state.targetGil
+                ? {
+                    mode: 'add',
+                    kind: 'cross-stage-add',
+                    sameSourceGil: false,
+                    title: '跨关置入（新增并自动处理 GUID 冲突）',
+                    description: '将作为独立客户端 UI 新增置入目标 .gil，发生 GUID 冲突时自动安全重映射并校准 Lua 源码。',
+                  }
+                : state.placementIntent;
+            }
+          }
+        }
+      }
+      return toolResult(state);
+    }
+
+    if (name === 'app_gil_set_target') {
+      const info = getActiveWorkspaceInfo();
+      rememberTargetGil(dataDir, info.workspace, args.gilPath);
+      const state = await buildGilWorkbenchState({
+        dataDir,
+        workspace: info.workspace,
+        webOrigin: getProxyOrigin(info.raw),
+      });
+      return toolResult(state);
+    }
+
+    if (name === 'app_gil_extract_and_open') {
+      const info = getActiveWorkspaceInfo();
+      const absGil = isAbsolute(args.gilPath) ? resolve(args.gilPath) : resolve(info.workspace, args.gilPath);
+      if (!existsSync(absGil)) throw new Error(`.gil file not found: ${absGil}`);
+      rememberTargetGil(dataDir, info.workspace, absGil);
+
+      const safeDir = `${basename(absGil, extname(absGil))}-${Date.now().toString(36)}`.replace(/[\\/:*?"<>|]/g, '-');
+      const outDir = resolve(info.workspace, 'gil-extracted', safeDir);
+      const bundle = extractGilUiBundle(absGil, outDir, {
+        unitIds: Array.isArray(args.unitIds) && args.unitIds.length ? args.unitIds : null,
+        includeReferencedTemplates: args.includeReferencedTemplates !== false,
+        includeAllScripts: Boolean(args.includeAllScripts),
+      });
+      const saveRelPath = bundle.savePath ? normalizeRelativeArg(info.workspace, bundle.savePath) : null;
+      let openedInWeb = false;
+      if (saveRelPath) {
+        const proxyOrigin = getProxyOrigin(info.raw);
+        const openRes = await queryWebJson(proxyOrigin, '/api/open', 'POST', {
+          path: saveRelPath,
+          expectedWorkspace: info.workspace,
+        });
+        openedInWeb = Boolean(openRes.ok && openRes.data?.ok);
+      }
+      return toolResult({
+        ok: true,
+        openedInWeb,
+        ...bundle,
+        saveRelPath,
+        giaRelPath: bundle.giaPath ? normalizeRelativeArg(info.workspace, bundle.giaPath) : null,
+        bridgeRelPath: bundle.bridgePath ? normalizeRelativeArg(info.workspace, bundle.bridgePath) : null,
+      });
+    }
+
+    if (name === 'app_gil_inject_current') {
+      const info = getActiveWorkspaceInfo();
+      const absTargetGil = isAbsolute(args.targetGilPath)
+        ? resolve(args.targetGilPath)
+        : resolve(info.workspace, args.targetGilPath);
+      if (!existsSync(absTargetGil)) throw new Error(`Target .gil file not found: ${absTargetGil}`);
+      const absSave = isAbsolute(args.saveRelPath)
+        ? resolve(args.saveRelPath)
+        : resolve(info.workspace, args.saveRelPath);
+      if (!existsSync(absSave)) throw new Error(`.save.json file not found: ${absSave}`);
+
+      const parsedSave = JSON.parse(readFileSync(absSave, 'utf8'));
+      const pendingChanges = Array.isArray(parsedSave?.controlGuidChanges) ? parsedSave.controlGuidChanges : [];
+      if (pendingChanges.length > 0 && !args.forceIgnorePendingGuids) {
+        throw new Error(
+          `当前存档存在 ${pendingChanges.length} 项未清账的 controlGuidChanges，请先推送 GUID 账本同步 Lua 引用后再置入。`
+        );
+      }
+
+      // Check sibling bridge manifest for automatic in-place vs cross-stage intent
+      const sibBridge = join(dirname(absSave), 'gil-ui-bridge.json');
+      let bridgeManifest = null;
+      let effectiveMode = 'add';
+      if (existsSync(sibBridge)) {
+        try {
+          const m = JSON.parse(readFileSync(sibBridge, 'utf8'));
+          if (m?.format === 'qxqy-gil-ui-bridge') {
+            const targetSha = createHash('sha256').update(readFileSync(absTargetGil)).digest('hex');
+            const samePath = Boolean(
+              m.sourceGil?.path &&
+              (process.platform === 'win32'
+                ? resolve(m.sourceGil.path).toLowerCase() === absTargetGil.toLowerCase()
+                : resolve(m.sourceGil.path) === absTargetGil)
+            );
+            const sameSha = Boolean(m.sourceGil?.sha256 && m.sourceGil.sha256 === targetSha);
+            if (samePath || sameSha) {
+              bridgeManifest = m;
+              effectiveMode = 'replace';
+            }
+          }
+        } catch {}
+      }
+
+      // Open save via upstream beyond-simulator-mcp and export combined .gia
+      const backend = await getBackendForWorkspace(info.workspace, info.raw);
+      const saveRel = normalizeRelativeArg(backend.workspace, absSave);
+      const openRes = await backend.request('tools/call', {
+        name: 'qxqy_project_open',
+        arguments: { path: saveRel },
+      });
+      if (openRes?.isError || !openRes?.structuredContent?.handle) {
+        throw new Error(`Upstream qxqy_project_open failed for ${saveRel}: ${JSON.stringify(openRes)}`);
+      }
+      const rawHandle = openRes.structuredContent.handle;
+      const getRes = await backend.request('tools/call', {
+        name: 'qxqy_studio_get',
+        arguments: { handle: rawHandle },
+      });
+      const expectedRevision = getRes?.structuredContent?.revision;
+
+      const tmpExportRel = `.qxqy-wb-inject-tmp-${process.pid}-${Date.now()}.gia`;
+      const tmpExportAbs = resolve(backend.workspace, tmpExportRel);
+      let giaBuf = null;
+      try {
+        const expRes = await backend.request('tools/call', {
+          name: 'qxqy_studio_export',
+          arguments: {
+            handle: rawHandle,
+            action: 'export',
+            args: {
+              format: 'gia-combined',
+              includeScripts: true,
+              ...(Number.isInteger(expectedRevision) ? { expectedRevision } : {}),
+              path: tmpExportRel,
+            },
+          },
+        });
+        if (expRes?.isError) {
+          throw new Error(`Upstream qxqy_studio_export failed: ${JSON.stringify(expRes)}`);
+        }
+        if (existsSync(tmpExportAbs)) {
+          giaBuf = readFileSync(tmpExportAbs);
+        } else if (typeof expRes?.structuredContent?.base64 === 'string') {
+          giaBuf = Buffer.from(expRes.structuredContent.base64, 'base64');
+        } else {
+          throw new Error('Upstream qxqy_studio_export returned neither file nor base64 payload');
+        }
+      } finally {
+        if (existsSync(tmpExportAbs)) {
+          try { rmSync(tmpExportAbs, { force: true }); } catch {}
+        }
+      }
+
+      const defaultOut = (() => {
+        const ext = extname(absTargetGil) || '.gil';
+        const stem = basename(absTargetGil, ext);
+        return join(dirname(absTargetGil), `${stem}.patched${ext}`);
+      })();
+      const absOut = args.outputGilPath
+        ? (isAbsolute(args.outputGilPath) ? resolve(args.outputGilPath) : resolve(dirname(absTargetGil), args.outputGilPath))
+        : defaultOut;
+      if (absOut === absTargetGil) {
+        throw new Error('为保护原文件，可视化面板默认不允许直接覆盖源 .gil，请使用不同的输出文件名。');
+      }
+
+      const injRes = injectGiaIntoGil(readFileSync(absTargetGil), giaBuf, {
+        mode: effectiveMode,
+        conflictPolicy: 'preserve-or-remap',
+        bridgeManifest,
+        syncScripts: true,
+        autoCalibrateLua: args.autoCalibrateLua || 'safe',
+        preserveUnknownComponents: true,
+        strictMounts: true,
+        verify: true,
+      });
+
+      mkdirSync(dirname(absOut), { recursive: true });
+      writeFileSync(absOut, injRes.buffer);
+
+      let ledgerPath = null;
+      if (injRes.report?.guidRemapLedger?.hasRemaps) {
+        const ext = extname(absOut) || '.gil';
+        const stem = basename(absOut, ext);
+        ledgerPath = join(dirname(absOut), `${stem}.guid-remap-ledger.json`);
+        writeFileSync(ledgerPath, JSON.stringify(injRes.report.guidRemapLedger, null, 2) + '\n', 'utf8');
+      }
+
+      return toolResult({
+        ok: injRes.verification?.ok ?? true,
+        targetGilPath: absTargetGil,
+        saveRelPath: saveRel,
+        outputGilPath: absOut,
+        ledgerPath,
+        report: injRes.report,
+        verification: injRes.verification,
+      });
+    }
+
+    if (name === 'app_gil_export_readonly_context') {
+      const info = getActiveWorkspaceInfo();
+      const absGil = isAbsolute(args.gilPath) ? resolve(args.gilPath) : resolve(info.workspace, args.gilPath);
+      if (!existsSync(absGil)) throw new Error(`.gil file not found: ${absGil}`);
+      const stem = basename(absGil, extname(absGil)).replace(/[\\/:*?"<>|]/g, '-');
+      const outDir = resolve(info.workspace, 'gil-context');
+      const exported = exportGilReadonlyContext(absGil, {
+        jsonOutPath: resolve(outDir, `${stem}.readonly-context.json`),
+        luaOutPath: resolve(outDir, `${stem}.stage-ref.lua`),
+      });
+      return toolResult({
+        ok: true,
+        gilPath: absGil,
+        writtenJsonPath: exported.writtenJsonPath,
+        writtenLuaPath: exported.writtenLuaPath,
+        jsonRelPath: normalizeRelativeArg(info.workspace, exported.writtenJsonPath),
+        luaRelPath: normalizeRelativeArg(info.workspace, exported.writtenLuaPath),
+        summary: exported.context.summary,
+      });
+    }
+
+    if (name === 'qxqy_gil_readonly_context') {
+      const info = getActiveWorkspaceInfo();
+      const absGil = isAbsolute(args.gilPath) ? resolve(args.gilPath) : resolve(info.workspace, args.gilPath);
+      if (!existsSync(absGil)) throw new Error(`.gil file not found: ${absGil}`);
+      const jsonOut = args.jsonOutPath
+        ? (isAbsolute(args.jsonOutPath) ? resolve(args.jsonOutPath) : resolve(info.workspace, args.jsonOutPath))
+        : null;
+      const luaOut = args.luaOutPath
+        ? (isAbsolute(args.luaOutPath) ? resolve(args.luaOutPath) : resolve(info.workspace, args.luaOutPath))
+        : null;
+      const exported = exportGilReadonlyContext(absGil, {
+        jsonOutPath: jsonOut,
+        luaOutPath: luaOut,
+      });
+      return toolResult({
+        ok: true,
+        gilPath: absGil,
+        writtenJsonPath: exported.writtenJsonPath,
+        writtenLuaPath: exported.writtenLuaPath,
+        context: exported.context,
+        ...(args.includeLuaTemplate !== false ? { luaTemplate: exported.luaTemplate } : {}),
+      });
+    }
+
     if (name === 'open_qxqy_studio') {
       const info = getActiveWorkspaceInfo();
       const proxyOrigin = getProxyOrigin(info.raw);
@@ -795,6 +1118,7 @@ async function handleRpc(req) {
         names: Array.isArray(args.names) && args.names.length ? args.names : null,
         types: Array.isArray(args.types) && args.types.length ? args.types : null,
         all: Boolean(args.all),
+        includeReferencedTemplates: args.includeReferencedTemplates !== false,
         includeAllScripts: Boolean(args.includeAllScripts),
         baseName: args.baseName || null,
       });
@@ -923,12 +1247,14 @@ async function handleRpc(req) {
         layoutParentId: args.layoutParentId !== undefined ? Number(args.layoutParentId) : null,
         mountUnderWidgetId: args.mountUnderWidgetId !== undefined ? Number(args.mountUnderWidgetId) : null,
         syncScripts: args.syncScripts !== false,
+        autoCalibrateLua: args.autoCalibrateLua || 'safe',
         preserveUnknownComponents: args.preserveUnknownComponents !== false,
         strictMounts: args.strictMounts !== false,
         verify: true,
       });
 
       let backupPath = null;
+      let ledgerPath = null;
       if (!args.dryRun) {
         mkdirSync(dirname(absOut), { recursive: true });
         if (absOut === absTargetGil && existsSync(absTargetGil)) {
@@ -936,6 +1262,12 @@ async function handleRpc(req) {
           writeFileSync(backupPath, origGilBuf);
         }
         writeFileSync(absOut, injRes.buffer);
+        if (args.writeRemapLedger !== false && injRes.report?.guidRemapLedger?.hasRemaps) {
+          const ext = extname(absOut) || '.gil';
+          const stem = basename(absOut, ext);
+          ledgerPath = join(dirname(absOut), `${stem}.guid-remap-ledger.json`);
+          writeFileSync(ledgerPath, JSON.stringify(injRes.report.guidRemapLedger, null, 2) + '\n', 'utf8');
+        }
       }
 
       return toolResult({
@@ -945,6 +1277,7 @@ async function handleRpc(req) {
         giaSource: resolvedGiaSource,
         outputGilPath: args.dryRun ? null : absOut,
         backupPath,
+        ledgerPath,
         upstreamExportWarnings,
         report: injRes.report,
         verification: injRes.verification,

@@ -274,10 +274,15 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.ok(names.includes('qxqy_gil_inspect_ui'), 'must expose qxqy_gil_inspect_ui');
     assert.ok(names.includes('qxqy_gil_extract_ui'), 'must expose qxqy_gil_extract_ui');
     assert.ok(names.includes('qxqy_gil_inject_ui'), 'must expose qxqy_gil_inject_ui');
+    assert.ok(names.includes('qxqy_gil_readonly_context'), 'must expose qxqy_gil_readonly_context');
+    assert.ok(names.includes('app_gil_workbench_state'), 'must expose app_gil_workbench_state');
 
     const resRead = await rpc('resources/read', { uri: 'ui://miliastra-simulator/studio.html' });
     assert.equal(resRead.contents[0].mimeType, 'text/html;profile=mcp-app');
     assert.ok(resRead.contents[0].text.includes('一键推送 GUID 账本给 AI'));
+    assert.ok(resRead.contents[0].text.includes('gil-drawer'), 'MCP App must include visual .gil workbench drawer');
+    assert.ok(resRead.contents[0].text.includes('app_gil_extract_and_open'), 'MCP App must wire one-click extract');
+    assert.ok(resRead.contents[0].text.includes('app_gil_inject_current'), 'MCP App must wire one-click inject');
 
     // Open project in wsA
     const openA = await rpc('tools/call', { name: 'qxqy_project_open', arguments: {} });
@@ -373,6 +378,41 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.ok(existsSync(extRes.structuredContent.giaPath));
     assert.ok(existsSync(extRes.structuredContent.savePath));
     assert.ok(existsSync(extRes.structuredContent.bridgePath));
+
+    // Verify visual .gil workbench app-only tools: target switch, provenance detection (in-place vs cross-stage), readonly context
+    const setTargetRes = await rpc('tools/call', {
+      name: 'app_gil_set_target',
+      arguments: { gilPath: injRes.structuredContent.outputGilPath },
+    });
+    assert.equal(setTargetRes.structuredContent.targetGil.fileName, 'target.patched.gil');
+    assert.equal(setTargetRes.structuredContent.targetGil.units.length, 1);
+
+    const wbSameSource = await rpc('tools/call', {
+      name: 'app_gil_workbench_state',
+      arguments: { saveRelPath: extRes.structuredContent.saveRelPath },
+    });
+    assert.equal(wbSameSource.structuredContent.provenance.originType, 'gil-extracted');
+    assert.equal(wbSameSource.structuredContent.placementIntent.kind, 'in-place-replace');
+
+    // Switch target to the original target.gil (different SHA/path) -> intent must flip to cross-stage-add
+    await rpc('tools/call', {
+      name: 'app_gil_set_target',
+      arguments: { gilPath: targetGilPath },
+    });
+    const wbCrossStage = await rpc('tools/call', {
+      name: 'app_gil_workbench_state',
+      arguments: { saveRelPath: extRes.structuredContent.saveRelPath },
+    });
+    assert.equal(wbCrossStage.structuredContent.placementIntent.kind, 'cross-stage-add');
+
+    // Verify qxqy_gil_readonly_context MCP tool
+    const readonlyRes = await rpc('tools/call', {
+      name: 'qxqy_gil_readonly_context',
+      arguments: { gilPath: targetGilPath },
+    });
+    assert.equal(readonlyRes.structuredContent.ok, true);
+    assert.equal(readonlyRes.structuredContent.context.levelName, '路由直注测试关');
+    assert.ok(readonlyRes.structuredContent.luaTemplate.includes('local StageRef = {'));
   } finally {
     try { child.stdin.end(); } catch {}
     await new Promise(r => {

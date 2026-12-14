@@ -40,9 +40,10 @@ description: >-
        "mode": "add"
      })
      ```
-3. **核查回执**：
+3. **核查回执与 Lua 源码语义校准**：
    - 检查 `verification.ok === true`、`untouchedTopFieldCount` 与 `untouchedWidgetCount`；
-   - 如果 `report.widgetGuidRemap` 或 `report.scriptGuidRemap` 非空，说明置入时自动避让了目标 `.gil` 里的已有 GUID，**所有内部引用与 `f74` 挂载均已自动联动重写**；若 Lua 源码中硬编码了被重映射的模板 GUID，提示用户核对或同步更新对应常量。
+   - 如果发生 GUID 碰撞重映射，`report.guidRemapLedger` 会生成结构化的新旧 GUID 映射账本（默认同时在输出 `.gil` 同目录写出 `<stem>.guid-remap-ledger.json`），**所有内部父子、按钮四态、模板引用（`f77`/`f76`）、网格列表项模板引用（`f80`/`f79`）与 `f74` 挂载均已自动联动重写**；
+   - 默认 `autoCalibrateLua: "safe"` 会自动对配套置入 Lua 源码中的高置信度模板索引常量与客户端 UI API 参数执行安全校准（跳过注释、字符串与运行时实例 ID），若存在未自动校准的模糊裸数字引用，会在 `report.luaCalibration.uncalibrated` 与 `warnings` 中明确提醒，并提供 `calibrationPrompt` 供 AI 语义复核。
 
 ---
 
@@ -66,7 +67,7 @@ description: >-
      "includeAllScripts": true
    })
    ```
-   也支持按 `unitIds`、`rootIds`、`types` 或 `all: true` 选择。默认会在工作区输出四类文件：
+   也支持按 `unitIds`、`rootIds`、`types` 或 `all: true` 选择。默认开启 `includeReferencedTemplates: true`，会自动递归识别所选 UI 内部「模板引用控件（`89`）」和「网格视窗（`92`）列表项」直接及间接引用的全部子模板并一并打包（记录在 `dependencyClosure` 中），防止跨关置入后出现悬空模板引用。默认会在工作区输出四类文件：
    - `<name>.gia`：100% 无损官方标准 `.gia`（可随时拖入千星模拟器或真机沙箱）；
    - `<name>.save.json`：可直接被千星模拟器打开的 `qxqy-simulator-save` v4 存档；
    - `gil-ui-bridge.json`：溯源与原始字节快照账本（记录原 `.gil` 哈希、原子树 GUID 集合、原布局槽位、未覆盖原生组件快照）；
@@ -91,20 +92,47 @@ description: >-
 
 ---
 
+## 工作流 C：右侧面板可视化 `.gil` 双向桥接工作台
+
+调用 `open_qxqy_studio` 打开右侧辅助面板后，点击顶部工具栏的 **「.gil 工作台」** 按钮即可展开可视化双向工作台（无需反复通过对话或 CLI 操作）：
+- **目标 `.gil` 状态与切换**：自动发现工作区 `.gil` 文件，支持粘贴接入本机任意路径 `.gil` 并记住常用记录，实时展示关卡控件/模板/脚本及服务端变量/信号/本地化概览；
+- **当前编辑内容溯源**：实时感知编辑器当前打开的 `.save.json`，自动识别是新建工程还是从某 `.gil` 的某 UI 单元提取，并按来源 `.gil` 与当前目标 `.gil` 是否一致清晰区分 **「原位回写（保留原 GUID）」** 与 **「跨关置入（新增并自动处理冲突）」**；
+- **一键提取并打开**：勾选一个或多个可提取 UI 单元（已过滤受保护内置 HUD，支持自动依赖闭包），一键提取并在下方编辑器直接打开；
+- **一键置入与拦截**：一键将当前存档无损置入目标 `.gil`（默认输出新文件不覆盖原文件），存在未清账 `controlGuidChanges` 时自动拦截提醒，置入后展示结果摘要与未校准 Lua 引用的一键推送入口。
+
+---
+
+## 工作流 D：`.gil` 服务端变量、信号与本地化只读对账
+
+在千星模拟器为已有 `.gil` 开发配套客户端 UI 与 Lua 时，可先只读拉取目标关卡的服务端接口与资源索引，避免盲猜导致真机不生效：
+```json
+qxqy_gil_readonly_context({
+  "gilPath": "/path/to/stage.gil",
+  "jsonOutPath": "gil-context/stage.readonly-context.json",
+  "luaOutPath": "gil-context/stage.stage-ref.lua"
+})
+```
+可只读解析出：`f4/f5` 自定义变量定义与类型、`f10` 服务端信号清单及参数、`f35` 多语言本地化 Key、`f23` 全局音效 ID 以及 `f12` 全局计时器，并生成可直接参考的 `StageRef` Lua 常量模板（右侧面板亦提供「导出只读对账」一键按钮）。
+
+---
+
 ## 独立 CLI 等效命令（脱离 MCP 也可离线使用）
 
 ```bash
 # 1. 盘点 .gil 内的客户端 UI 功能单元
 npm run gil-parse -- catalog-ui ./stage.gil
 
-# 2. 按需提取（默认同时输出 .gia + .save.json + gil-ui-bridge.json + lua/）
+# 2. 按需提取（默认开启跨模板/网格列表项递归依赖闭包，并输出 .gia + .save.json + bridge + lua/）
 npm run gil-parse -- extract-ui ./stage.gil --name "客户端控件容器" --all-scripts --out ./extracted-ui
 
-# 3. 无损置入新 .gil（默认输出 <stem>.patched.gil，绝不覆写原文件）
-npm run gil-parse -- inject-ui ./stage.gil --gia ./shop-panel.gia --out ./stage.with-shop.gil
+# 3. 无损置入新 .gil（默认输出 <stem>.patched.gil，碰撞重映射后自动执行安全 Lua 校准）
+npm run gil-parse -- inject-ui ./stage.gil --gia ./shop-panel.gia --out ./stage.with-shop.gil --ledger-out ./remap-ledger.json
 
 # 4. 携带溯源账本原位回写输出新 .gil
 npm run gil-parse -- inject-ui ./stage.gil --gia ./reexported.gia --bridge ./extracted-ui/gil-ui-bridge.json --out ./stage.v2.gil
+
+# 5. 只读对账 .gil 服务端自定义变量、信号、本地化 Key 与全局音效，并导出 Lua 参考模板
+npm run gil-parse -- readonly-context ./stage.gil --out ./stage.readonly-context.json --lua-out ./stage-ref.lua
 ```
 
 ---
