@@ -14,7 +14,7 @@
 3. **TDD 制定测试用例**：在写生产 Lua 前输出 `qxqy-autotest` v1 用例 `tests/*.json`（必含 `boot`、`first-success`、`first-fail`、`restart`、`mobile-16-9` 冒烟），**严禁在 Step 1–4 打开模拟器或跑 `runCase`**。
 4. **千星美术参考图与素材**：落盘 `docs/art-bible.md`；需要图元拼装或位图拟合时，派 `browser` 子代理驱动 `https://qx.070077.xyz`（WebMCP 拼图）或 `https://qx-img.070077.xyz`（本地 16 核图元拟合 & 经典/超限 GIA 转换，透明图必开 PNG 模式）。
 5. **Lua 编码实现**：首次调用 `qxqy_project_open`（工作区已由网关自动绑定，传工作区内相对路径即可）。优先用少量客户端模板 + `game.InstantiateClientUIControl` 动态实例化；`require` 统一写 `"default_import_file/<去.lua映射路径>"`。先搭最小可运行骨架跑出**有效 Red**，再转 Green 并回归；持续更新活文档 `docs/tech-architecture.md`。
-6. **模拟器测试与黑盒盲测**：跑通全套 `runCase` 与 `mobile-16-9`（1280×720 基准）+ `pc-16-9` 双端截图（`ui_screenshot` + `play_screenshot`）；通过 `run_workflow` 启动带 `[QXQY_BLIND_PLAYTEST_MODE]` 标记的独立视觉代理执行纯像素慢放盲测（结束不 `stop`），主代理接管同一句柄调 `history` + `saveCase` 固化 `tests/blind-1.json`。需要验证 WebM 动效或真音频时派 `browser` 子代理实测 `:4173/editor`。当用户需查看工程时，输出 `[千星模拟器](sidecar://beyond-simulator/web/)` 胶囊或调用 `open_qxqy_studio`。
+6. **模拟器测试与黑盒盲测**：跑通全套 `runCase` 与 `mobile-16-9`（1280×720 基准）+ `pc-16-9` 双端截图（`ui_screenshot` + `play_screenshot`）；通过 `run_workflow` 启动带 `[QXQY_BLIND_PLAYTEST_MODE]` 标记的独立视觉代理执行纯像素慢放盲测（结束不 `stop`），主代理接管同一句柄调 `history` + `saveCase` 固化 `tests/blind-1.json`。需要验证 WebM 动效或真音频时派 `browser` 子代理实测 `:4173/editor`。当用户需查看工程时，输出 `[千星模拟器](sidecar://miliastra-simulator/web/)` 胶囊或调用 `open_qxqy_studio`。
 7. **真机试玩验证与修复**：编写 `docs/device-handoff.md`；处理 GIA 导入后的 GUID 校准（`setControlGuid` / `autoFillClientGuids` -> 语义同步**内联 `scripts[].source` 与磁盘 `.lua`**，严分模板索引与运行时实例 `Id` -> `acknowledgeControlGuidChanges`）；经用户授权用 `qxqy_script_sync`（`discover -> configure -> save -> preview -> apply`）同步至 `default_import_file`。
 
 ## 3. 双进程同步、坐标系与证据铁律

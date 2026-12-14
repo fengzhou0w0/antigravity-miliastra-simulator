@@ -1,10 +1,10 @@
-# Antigravity Beyond Simulator (`beyond-simulator`)
+# Antigravity Miliastra Simulator (`miliastra-simulator`)
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933.svg)](https://nodejs.org/)
 [![Platform](https://img.shields.io/badge/Antigravity-2.0%20Plugin-4F46E5.svg)](https://antigravity.google/)
 
-将《原神》千星奇域（Miliastra Wonderland）**2D + Lua AI 游戏工作流**与 **DeepSeek Harness 同款全栈体验** 原生带入 **Google Antigravity 2.0** 的开源插件项目。
+将《原神》千星奇域（Miliastra Wonderland）**2D + Lua AI 游戏工作流**与 **DeepSeek Harness 同款全栈体验** 原生带入 **Google Antigravity 2.0** 的开源插件项目（与配套知识库插件 `miliastra-toolbox` 组成完整双插件工作台）。
 
 > 本项目基于 [duduk233/miliastra-beyond-simulator](https://github.com/duduk233/miliastra-beyond-simulator)（`GPL-3.0`）与 [duduk233/Miliastra-image-editor-webui](https://github.com/duduk233/Miliastra-image-editor-webui)（`GPL-3.0`）的开源生态构建，并遵循 **GNU GPL v3.0 or later** 协议开源。完整致谢与第三方声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
 
@@ -21,6 +21,23 @@
 | **一键 GUID 账本回传** | MCP App 顶栏内置「一键推送 GUID 账本给 AI」按钮 | 无需复制提示词再粘贴回对话框，自动触发内联 `scripts[].source` + 磁盘 `.lua` 语义双同步 |
 | **原生 Orchestrator 编排** | `skills/qxqy-game-studio/workflows/qxqy_studio_pipeline.py` | 基于 `run_workflow` 驱动独立无历史上下文完成 1A 卡片两步盲审、Step 3/4 并行规格与 Step 6 真黑盒玩家盲测 |
 | **2D 美术自动化闭环** | 内置 `css-builder` / `svg-builder` / `asset-selector` 三大 Skill + `browser` 子代理 | 全自动驱动 `qx.070077.xyz`（WebMCP 拼图）与 `qx-img.070077.xyz`（16 核图元拟合 + 经典/超限 GIA 转换） |
+
+---
+
+## 研究历程与项目诞生（为什么成立这个项目？）
+
+本项目并非拍脑袋拼出来的配置模板，而是利用 Antigravity **Orchestrator（`run_workflow`）** 两阶段四智能体协同，对 [《千星奇域2D游戏AI工作流》](https://ppt.070077.xyz/beyond-ai/index.html) 38 页课件与上游 6 大开源仓库完成源码级逆向、排查出 4 个直接照搬必然踩坑的底层工程隐患后，逐步收敛立项的结晶。
+
+我们把完整的研究过程、编排脚本与全部五卷调研报告一并开源归档在 **[docs/research/](./docs/research/README.md)**，欢迎查阅每一步分析与架构决策的来龙去脉：
+
+- **研究历程总览与立项实录**：[docs/research/README.md](./docs/research/README.md)
+- **首推精读·图文知识总报告**：[docs/research/05-knowledge-and-migration-guide.md](./docs/research/05-knowledge-and-migration-guide.md)
+- **四卷底稿与原始 Orchestrator 脚本**：
+  1. [38 页课件全量知识与高清截图解析](./docs/research/01-ppt-knowledge-analysis.md)
+  2. [DeepSeek Harness 与上游 6 仓源码级逆向](./docs/research/02-dsh-upstream-reverse-engineering.md)
+  3. [Antigravity 2.0 原生定制基座对标审计](./docs/research/03-antigravity-native-mapping.md)
+  4. [首席架构师四大陷阱修正与 1,603 行架构蓝图](./docs/research/04-final-architecture-blueprint.md)
+  5. 原始研究编排脚本：[orchestrate_research.py](./docs/research/scripts/orchestrate_research.py) & [consolidate_ppt.py](./docs/research/scripts/consolidate_ppt.py)
 
 ---
 
@@ -42,12 +59,12 @@ npm run install:unix
 
 安装脚本会自动完成以下 5 步：
 1. 校验 Node.js >= 22；
-2. 全局安装最新 `beyond-simulator-mcp` 与 `beyond-simulator-web`；
+2. 全局安装最新上游运行时 `beyond-simulator-mcp` 与 `beyond-simulator-web`；
 3. 从 `duduk233` 上游仓库同步最新 GPL-3.0 Skills 并生成 `skills/UPSTREAM_LOCK.json`；
-4. 部署插件完整包至 `~/.gemini/config/plugins/beyond-simulator/`；
+4. 部署插件完整包至 `~/.gemini/config/plugins/miliastra-simulator/`；
 5. 通知正在运行的 Antigravity Language Server 热重载 MCP 服务。
 
-安装完成后，在 Antigravity 中前往插件管理页（`customization://beyond-simulator`）即可一键热启停。
+安装完成后，在 Antigravity 中前往插件管理页（`customization://miliastra-simulator`）即可一键热启停；打开右侧可视化模拟器面板可直接点击 `sidecar://miliastra-simulator/web/` 胶囊或让 AI 调用 `open_qxqy_studio`。
 
 ---
 
@@ -97,6 +114,7 @@ npm run install:win   # 或 npm run install:unix
 
 ## 文档与开源协议
 
-- 架构深挖与四大底层工程问题解析：[docs/architecture.md](./docs/architecture.md)
+- 完整研究历程与五卷逆向报告：[docs/research/README.md](./docs/research/README.md)
+- 系统架构与四大底层工程问题解析：[docs/architecture.md](./docs/architecture.md)
 - 第三方归属与致谢声明：[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)
 - 开源许可证：[GNU General Public License v3.0 or later](./LICENSE)

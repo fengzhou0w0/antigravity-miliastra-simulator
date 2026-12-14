@@ -1,6 +1,6 @@
 # Architecture & Engineering Design Notes
 
-本文档说明 `antigravity-beyond-simulator` 如何在 Antigravity 2.0 中无损复刻并增强 DeepSeek Harness（`dsh-plugin-beyond-simulator`）的架构体验，以及解决的四大关键底层工程问题。
+本文档说明 **Antigravity Miliastra Simulator**（`antigravity-miliastra-simulator` / 插件 ID：`miliastra-simulator`）如何在 Antigravity 2.0 中无损复刻并增强 DeepSeek Harness（`dsh-plugin-beyond-simulator`）的架构体验，以及解决的四大关键底层工程问题。完整调研推导过程见 [docs/research/README.md](./research/README.md)。
 
 ## 1. 系统拓扑总览
 
@@ -14,7 +14,7 @@ Antigravity 2.0 Host
 │   └── bin/mcp-workspace-router.mjs
 │       ├── 懒启动 & 池化 beyond-simulator-mcp (--workspace <ws>)
 │       ├── 句柄命名空间重写 ws-<sha1_8>:project-<n>（防并发碰撞 + 跨会话盲测接力）
-│       └── MCP App ui://beyond-simulator/studio.html（顶栏一键推送 GUID 账本给 AI）
+│       └── MCP App ui://miliastra-simulator/studio.html（顶栏一键推送 GUID 账本给 AI）
 ├── sidecars/web/sidecar.json (SIDECAR_UI_ENTRYPOINT_AUX_PANE)
 │   └── sidecars/web/main.mjs
 │       ├── 懒启动 & 管理 beyond-simulator-web (--workspace <ws> --port 4181+)

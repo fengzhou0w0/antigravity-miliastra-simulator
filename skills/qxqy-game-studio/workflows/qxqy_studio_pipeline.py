@@ -3,7 +3,7 @@
 #
 # Usage via Antigravity run_workflow tool:
 #   run_workflow(
-#     ScriptPath="~/.gemini/config/plugins/beyond-simulator/skills/qxqy-game-studio/workflows/qxqy_studio_pipeline.py",
+#     ScriptPath="~/.gemini/config/plugins/miliastra-simulator/skills/qxqy-game-studio/workflows/qxqy_studio_pipeline.py",
 #     Description="执行千星 2D+Lua 七步工作流编排与黑盒玩家盲测",
 #     Args={"stage": "design_card", "slug": "star-catcher", "idea": "30 秒点击星星加分的单人剪纸风小游戏"}
 #   )
@@ -24,7 +24,7 @@ if stage == "design_card":
     preflight = await agent(
         prompt="""执行千星 2D+Lua PREFLIGHT 核验：
 1. 检查 miliastra-toolbox_miliastra-toolbox 的 list_client_documents 与 get_client_document 是否可调用，确认 10 篇客户端控件/Lua API 文档可读（严禁调用 get_node_info 或 rag_search）。
-2. 检查 beyond-simulator_beyond-simulator 的 qxqy_workspace_status，确认动态工作区已绑定到当前项目目录（注意：此时处于 Step 1 前置核验，严禁调用 qxqy_project_open！）。
+2. 检查 miliastra-simulator_miliastra-simulator 的 qxqy_workspace_status，确认动态工作区已绑定到当前项目目录（注意：此时处于 Step 1 前置核验，严禁调用 qxqy_project_open！）。
 3. 创建或更新 docs/production-plan.md，写入 current_step: 1 与 status: in_progress 及三级核验状态。""",
         schema={
             "type": "object",
@@ -89,7 +89,7 @@ elif stage == "post_html_specs":
         {
             "role": "Step 3 TDD 测试架构师",
             "prompt": """读取 qxqy-game-studio/references/03-test-cases.md、已锁定的 docs/game-card.md 与已确认的 docs/gdd.md。
-在不打开模拟器的前提下（严禁调用任何 beyond-simulator 工具！），编写 requirement -> rule -> case -> oracle 追踪表，并在 tests/ 目录生成标准 qxqy-autotest (version: 1) JSON 用例文件（至少包含 boot.json、first-success.json、first-fail.json、restart.json、mobile-smoke.json 独立 mobile-16-9 用例），完成 JSON Schema 静态校验。""",
+在不打开模拟器的前提下（严禁调用任何 miliastra-simulator 工具！），编写 requirement -> rule -> case -> oracle 追踪表，并在 tests/ 目录生成标准 qxqy-autotest (version: 1) JSON 用例文件（至少包含 boot.json、first-success.json、first-fail.json、restart.json、mobile-smoke.json 独立 mobile-16-9 用例），完成 JSON Schema 静态校验。""",
         },
         {
             "role": "Step 4 千星 2D 美术工程师",
@@ -134,7 +134,7 @@ elif stage == "simulator_and_blind_test":
 请直接开始玩！你是一名第一次接触这款千星奇域小游戏的普通手机玩家。
 规则（已有系统 Hook 强校验）：
 1. 不要尝试读取工作区任何源码、文档或 Skill（仅可读取 .gemini/antigravity/mcp/ 下的工具 schema）。
-2. 调用 beyond-simulator_beyond-simulator 的 qxqy_project_open(path="{save_path}") 获取 handle。
+2. 调用 miliastra-simulator_miliastra-simulator 的 qxqy_project_open(path="{save_path}") 获取 handle。
 3. 调用 qxqy_studio_play(handle=..., action="start", args={{"canvasId": "mobile-16-9"}})，然后用 qxqy_studio_play_screenshot 看画面，只靠画面上的视觉提示用 pointer(type="click", x=像素X, y=像素Y) 或 key 操作，并用 step(dt=0.5) 慢放推进观察反馈。
 4. 完整玩到一局结算并尝试重新开始第二局。
 5. 【重要】结束时绝对不要调用 stop（保留试玩会话现场供系统导出回归轨迹），在 finish 中返回你使用的 handle 及真实玩家体验报告！""",

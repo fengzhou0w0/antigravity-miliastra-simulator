@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync } from '
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 
-const STUDIO_RESOURCE_URI = 'ui://beyond-simulator/studio.html';
+const STUDIO_RESOURCE_URI = 'ui://miliastra-simulator/studio.html';
 const SUPPORTED_PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const IDLE_TTL_MS = 30 * 60 * 1000; // Reclaim idle workspace backends with no active handles after 30 min
 
@@ -17,7 +17,7 @@ function argValue(flag, fallback = '') {
 }
 
 const dataDir = resolve(
-  argValue('--data-dir', process.env.PLUGIN_DATA || join(homedir(), '.gemini', 'antigravity', 'plugin_data', 'beyond-simulator'))
+  argValue('--data-dir', process.env.PLUGIN_DATA || join(homedir(), '.gemini', 'antigravity', 'plugin_data', 'miliastra-simulator'))
 );
 const defaultScratch = resolve(
   process.env.QXQY_DEFAULT_SCRATCH || join(homedir(), '.gemini', 'antigravity', 'scratch')
@@ -214,7 +214,7 @@ class BackendProcess {
       this.readyPromise = this.request('initialize', {
         protocolVersion: negotiatedProtocol,
         capabilities: {},
-        clientInfo: { name: 'antigravity-beyond-simulator-router', version: '1.0.0' },
+        clientInfo: { name: 'antigravity-miliastra-simulator-router', version: '1.0.0' },
       }).then(res => {
         this.notify('notifications/initialized', {});
         return res;
@@ -298,7 +298,7 @@ function getActiveWorkspaceInfo() {
 const routerExtraTools = [
   {
     name: 'qxqy_workspace_status',
-    description: '查询或手动覆盖 beyond-simulator 动态路由网关当前绑定的工作区目录、活跃句柄池、门禁开关状态、待同步 GUID 账本与本地 Web 服务地址。',
+    description: '查询或手动覆盖 miliastra-simulator 动态路由网关当前绑定的工作区目录、活跃句柄池、门禁开关状态、待同步 GUID 账本与本地 Web 服务地址。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -494,7 +494,7 @@ async function handleRpc(req) {
         tools: { listChanged: false },
         resources: { listChanged: false },
       },
-      serverInfo: { name: 'beyond-simulator-router', version: '1.0.0' },
+      serverInfo: { name: 'miliastra-simulator-router', version: '1.0.0' },
       instructions:
         'Dynamic multi-workspace router for beyond-simulator-mcp. Automatically binds to the active Antigravity workspace via hooks.json. Handles are namespaced as ws-<hash>:project-<n>. Always call qxqy_project_save + qxqy_preview_open after patching to refresh the Web preview.',
     };

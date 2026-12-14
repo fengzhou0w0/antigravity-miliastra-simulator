@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// End-to-end smoke test suite for antigravity-beyond-simulator
+// End-to-end smoke test suite for antigravity-miliastra-simulator
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -40,7 +40,7 @@ test('1. Plugin JSON manifests and SPDX/GPL-3.0 compliance files are valid', () 
     assert.ok(parsed && typeof parsed === 'object', `${rel} must be valid JSON`);
   }
   const plugin = JSON.parse(readFileSync(join(repoRoot, 'plugin.json'), 'utf8'));
-  assert.equal(plugin.name, 'beyond-simulator');
+  assert.equal(plugin.name, 'miliastra-simulator');
   assert.equal(plugin.suggestedPrompts.length, 3);
   assert.ok(existsSync(join(repoRoot, 'LICENSE')), 'LICENSE must exist');
   assert.ok(readFileSync(join(repoRoot, 'LICENSE'), 'utf8').includes('GNU GENERAL PUBLIC LICENSE'));
@@ -72,7 +72,7 @@ test('2. Hook engine enforces all 5 gates and respects .qxqy-gates.json override
       hookEventName: 'PreToolUse',
       conversationId: 'conv-1',
       workspacePaths: [ws],
-      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'beyond-simulator_beyond-simulator', ToolName: 'qxqy_project_open', Arguments: {} } },
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'miliastra-simulator_miliastra-simulator', ToolName: 'qxqy_project_open', Arguments: {} } },
     }, { PLUGIN_DATA: dataDir });
     assert.equal(gateB.decision, 'deny');
     assert.match(gateB.reason, /Step 2/);
@@ -93,7 +93,7 @@ test('2. Hook engine enforces all 5 gates and respects .qxqy-gates.json override
       hookEventName: 'PreToolUse',
       conversationId: 'conv-1',
       workspacePaths: [ws],
-      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'beyond-simulator_beyond-simulator', ToolName: 'qxqy_project_open', Arguments: {} } },
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'miliastra-simulator_miliastra-simulator', ToolName: 'qxqy_project_open', Arguments: {} } },
     }, { PLUGIN_DATA: dataDir });
     assert.equal(gateBRelaxed.decision, 'allow');
     rmSync(join(ws, '.qxqy-gates.json'));
@@ -119,7 +119,7 @@ test('2. Hook engine enforces all 5 gates and respects .qxqy-gates.json override
       hookEventName: 'PreToolUse',
       conversationId: 'conv-blind',
       workspacePaths: [ws],
-      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'beyond-simulator_beyond-simulator', ToolName: 'qxqy_studio_play', Arguments: { action: 'click' } } },
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'miliastra-simulator_miliastra-simulator', ToolName: 'qxqy_studio_play', Arguments: { action: 'click' } } },
     }, { PLUGIN_DATA: dataDir });
     assert.equal(blindClickByName.decision, 'deny');
 
@@ -127,7 +127,7 @@ test('2. Hook engine enforces all 5 gates and respects .qxqy-gates.json override
       hookEventName: 'PreToolUse',
       conversationId: 'conv-blind',
       workspacePaths: [ws],
-      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'beyond-simulator_beyond-simulator', ToolName: 'qxqy_studio_play', Arguments: { action: 'pointer' } } },
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'miliastra-simulator_miliastra-simulator', ToolName: 'qxqy_studio_play', Arguments: { action: 'pointer' } } },
     }, { PLUGIN_DATA: dataDir });
     // Still blocked by Gate B while step=2; advance to step=6 and retry
     writeFileSync(join(ws, 'docs', 'production-plan.md'), 'current_step: 6\nstatus: in_progress\n');
@@ -135,7 +135,7 @@ test('2. Hook engine enforces all 5 gates and respects .qxqy-gates.json override
       hookEventName: 'PreToolUse',
       conversationId: 'conv-blind',
       workspacePaths: [ws],
-      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'beyond-simulator_beyond-simulator', ToolName: 'qxqy_studio_play', Arguments: { action: 'pointer' } } },
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'miliastra-simulator_miliastra-simulator', ToolName: 'qxqy_studio_play', Arguments: { action: 'pointer' } } },
     }, { PLUGIN_DATA: dataDir });
     assert.equal(blindPointerStep6.decision, 'allow');
 
@@ -145,7 +145,7 @@ test('2. Hook engine enforces all 5 gates and respects .qxqy-gates.json override
       hookEventName: 'PreToolUse',
       conversationId: 'conv-1',
       workspacePaths: [ws],
-      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'beyond-simulator_beyond-simulator', ToolName: 'qxqy_script_sync', Arguments: { action: 'apply' } } },
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'miliastra-simulator_miliastra-simulator', ToolName: 'qxqy_script_sync', Arguments: { action: 'apply' } } },
     }, { PLUGIN_DATA: dataDir });
     assert.equal(gateD.decision, 'deny');
     assert.match(gateD.reason, /controlGuidChanges/);
@@ -229,7 +229,7 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
 
   try {
     const init = await rpc('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'smoke', version: '1.0' } });
-    assert.equal(init.serverInfo.name, 'beyond-simulator-router');
+    assert.equal(init.serverInfo.name, 'miliastra-simulator-router');
 
     const toolsRes = await rpc('tools/list');
     const names = toolsRes.tools.map(t => t.name);
@@ -237,7 +237,7 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.ok(names.includes('qxqy_workspace_status'), 'must expose router status tool');
     assert.ok(names.includes('open_qxqy_studio'), 'must expose MCP App launcher');
 
-    const resRead = await rpc('resources/read', { uri: 'ui://beyond-simulator/studio.html' });
+    const resRead = await rpc('resources/read', { uri: 'ui://miliastra-simulator/studio.html' });
     assert.equal(resRead.contents[0].mimeType, 'text/html;profile=mcp-app');
     assert.ok(resRead.contents[0].text.includes('一键推送 GUID 账本给 AI'));
 

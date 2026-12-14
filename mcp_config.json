@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "beyond-simulator": {
+    "miliastra-simulator": {
       "command": "node",
       "args": [
         "${PLUGIN_ROOT}/bin/mcp-workspace-router.mjs",
