@@ -37,10 +37,13 @@
    - `loadSimulatorSavePatches()` 直接读取 `.save.json`（严格按模拟器规则：**非空内联 `source` 优先**，否则回退读取工作区磁盘 `path`，自动识别 `scriptSync` 目录映射并巡检未清账的 `controlGuidChanges`）；
    - `loadLuaDirPatches()` 直接读取 `extract-lua` 导出目录（自动复用 `gil-manifest.json` 的脚本 GUID）或任意工作区 Lua 目录。
 5. **重打包后自动全量校验（`verifyPatchedGil` / `verifyInjectedGil`）**：校验 24B 容器头尾、`u1`/`u2`/`kind` 保留、Protobuf 无损往返、全部未修改顶层段字节一致性、`f50` 未修改条目及修改条目内非源码子字段字节一致性、回写后源码 SHA-256 一致性、`f9` 未修改控件字节一致性、`f9` 零重复 ID / 零悬空父子与 `rootChildRef` 指针，以及 `f9 -> f50` 跨表悬空挂载检查。
-6. **客户端 UI 功能拆组、双向 `.gia` / `.save.json` 提取与无损置入（`ui-catalog.mjs` / `gia-bridge.mjs` / `save-bridge.mjs`）**：
+6. **客户端 UI 功能拆组、跨模板依赖闭包、Lua 语义校准与双向 `.gia` / `.save.json` 桥接（`ui-catalog.mjs` / `gia-bridge.mjs` / `save-bridge.mjs` / `lua-guid-calibrator.mjs`）**：
    - 自动识别并保护内置 HUD 布局，将 `.gil` 中的服务端「客户端控件容器（`82`）」与各个客户端控件模板按功能拆组；
+   - 提取时默认递归解析「模板引用控件（`89`，`f77`/`f76`）」与「网格视窗列表项（`92`，`f80`/`f79`）」的直接与间接子模板依赖闭包并一并打包；
    - `extractGilUiBundle()` 默认同时生成 **标准 `.gia` + 可直接打开的 `qxqy-simulator-save` v4 `.save.json` + `gil-ui-bridge.json` 溯源快照账本 + `lua/` 源码**；
-   - `injectGiaIntoGil()` / `injectGiaFileIntoGil()` 支持「单一功能 UI 新增置入（`mode=add`）」与「按溯源账本原位无损替换（`mode=replace`）」，自动完成全量内部 GUID/父子/`rootChildRef`/按钮四态/`f74` 脚本挂载重写、未知 `f505` 组件快照保底合并，并默认输出新 `.gil` 文件绝不覆写源文件。
+   - `injectGiaIntoGil()` / `injectGiaFileIntoGil()` 支持「单一功能 UI 新增置入（`mode=add`）」与「按溯源账本原位无损替换（`mode=replace`）」，自动完成全量内部 GUID/父子/`rootChildRef`/模板引用/网格列表项引用/按钮四态/`f74` 脚本挂载重写、未知 `f505` 组件快照保底合并、结构化 `guidRemapLedger` 输出与 Lua 源码安全语义校准，并默认输出新 `.gil` 文件绝不覆写源文件。
+7. **服务端变量、信号、本地化与全局音效只读对账（`readonly-context.mjs`）**：
+   - 只读解析目标 `.gil` 中的 `f4/f5` 自定义变量、`f10` 服务端信号清单、`f35` 多语言本地化 Key、`f23` 全局音效与 `f12` 全局计时器，并支持导出结构化 JSON 清单与 `StageRef` Lua 常量参考模板。
 
 ---
 
@@ -86,6 +89,9 @@ npm run gil-parse -- inject-ui ./stage.gil --gia ./shop-panel.gia --out ./stage.
 
 # 13. 迭代完成后携带 gil-ui-bridge.json 原位无损回写并输出新 .gil
 npm run gil-parse -- inject-ui ./stage.gil --gia ./reexported.gia --bridge ./extracted-ui/gil-ui-bridge.json --out ./stage.v2.gil
+
+# 14. 只读解析目标 .gil 服务端变量、信号、本地化 Key 与全局音效，并导出 JSON 与 Lua 参考模板
+npm run gil-parse -- readonly-context ./stage.gil --out ./stage.readonly-context.json --lua-out ./stage-ref.lua
 ```
 
 ---
