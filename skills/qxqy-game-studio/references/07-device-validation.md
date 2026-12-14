@@ -89,6 +89,6 @@
 目标行为有真机证据、缺陷已闭环时，本轮交付完成。规则或代码缺陷回 [步骤 3](03-test-cases.md)、[步骤 5](05-lua-implementation.md)和 [步骤 6](06-simulator-testing.md)，素材问题回 [步骤 4](04-art-assets.md)。按项目的知识维护规范沉淀证据，区分官方文档、真机观察、模拟器策略与假设。
 
 <!-- ANTIGRAVITY_ADAPTER_07 -->
-## Antigravity 2.0 GUID 一键回传与 `.gil` 联动规范
+## Antigravity 2.0 GUID 一键回传与独立 `.gil` 解析核验规范
 - **免剪贴板 GUID 账本推送**：在 `open_qxqy_studio` 右侧面板顶栏可直接点击「一键推送 GUID 账本给 AI」，读取已保存存档的 `controlGuidChanges` 并直接送入当前对话。
-- **`gir-to-gil` 互补路径（可选）**：若本机已安装 `gir-to-gil` 技能，可将存量 `.gir` 拆出明文 `lua/` 与挂载表学习，或在全新独立 2D 关卡中探索基于 `7.2.0` 骨架直出免 GUID 重算的 `.gil` 整关包。
+- **独立 `.gil` / `.gia` 解析核验（可选）**：可使用内置零依赖模块 `lib/gil-parser/`（`node lib/gil-parser/cli.mjs inspect|extract-lua|bridge-manifest|verify <file>`）校验 `.gil`/`.gia` 容器完整性、提取 `f50` 内联 Lua 源码并导出 `f9`/`f74` UI 控件 GUID 与脚本挂载对账清单。

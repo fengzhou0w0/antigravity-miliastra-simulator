@@ -50,6 +50,16 @@ test('1. Plugin JSON manifests and SPDX/GPL-3.0 compliance files are valid', () 
   const mcpRaw = readFileSync(join(repoRoot, 'mcp_config.json'), 'utf8');
   assert.ok(!mcpRaw.includes('Administrator'), 'mcp_config.json must not hardcode username');
   assert.ok(!mcpRaw.includes('"variables"'), 'mcp_config.json must omit variables for auto-enable');
+
+  // Ensure no private local gir-to-gil references remain anywhere in tracked files
+  const trackedFiles = execFileSync('git', ['ls-files'], { cwd: repoRoot, encoding: 'utf8' })
+    .split(/\r?\n/)
+    .filter(Boolean);
+  for (const rel of trackedFiles) {
+    if (rel.endsWith('.png') || rel.endsWith('.svg') || rel === 'tests/smoke.test.mjs') continue;
+    const text = readFileSync(join(repoRoot, rel), 'utf8');
+    assert.ok(!/gir[-_]to[-_]gil/i.test(text), `Private local gir-to-gil reference leaked in ${rel}`);
+  }
 });
 
 test('2. Hook engine enforces all 5 gates and respects .qxqy-gates.json override', () => {

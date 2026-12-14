@@ -3,7 +3,7 @@ un_workflow）原样产出的研究底稿（已对本机路径与会话 ID 脱�
 
 # Antigravity 2.0 原生定制与编排能力审计报告：复刻并超越 DeepSeek Harness「千星 2D+Lua 游戏制作」
 
-> **审计基线**：本机 Windows 环境下 Antigravity 2.0 实测运行时（Language Server Connect RPC 实测验证）、已安装插件 `miliastra-toolbox` v1.2.0、本机 `gir-to-gil`（7.2.0 协议级 `.gir` → `.gil` + `lua/` 技能），对标上游 `duduk233/miliastra-beyond-simulator`（`beyond-simulator-mcp` v0.7.2、`beyond-simulator-web`、`dsh-plugin`、`agent/wonderland-lua-builder` / `qxqy-game-studio` 七步工作流）。
+> **审计基线**：本机 Windows 环境下 Antigravity 2.0 实测运行时（Language Server Connect RPC 实测验证）、已安装插件 `miliastra-toolbox` v1.2.0，对标上游 `duduk233/miliastra-beyond-simulator`（`beyond-simulator-mcp` v0.7.2、`beyond-simulator-web`、`dsh-plugin`、`agent/wonderland-lua-builder` / `qxqy-game-studio` 七步工作流）。
 
 ---
 
@@ -331,37 +331,32 @@ flowchart LR
 
 ---
 
-### 3.4 问题四：本机 `gir-to-gil` 技能与 `.gia` + `.save.json` 工作流的深度互补架构
+### 3.4 问题四：千星奇域四大文件格式边界与独立 `.gil` 解析模块架构
 
-审计本机 `~/.gemini\config\skills\gir-to-gil\SKILL.md` 与上游模拟器边界（`beyond-simulator-mcp/README.md`：*“Studio/Web/DSH 支持 GIA 子集，不支持 GIL 整关卡导入”*），可以清晰看到千星奇域四大文件格式在整个生命周期中的互补拼图：
+结合上游模拟器边界（`beyond-simulator-mcp/README.md`：*“Studio/Web/DSH 支持 GIA 子集，不支持 GIL 整关卡导入”*）以及社区开源的 Protobuf 容器解析实践（如 [luern0313/UGC-File-Generate-Utils](https://github.com/luern0313/UGC-File-Generate-Utils)），可以清晰看到千星奇域四大文件格式在整个生命周期中的分工与边界：
 
 | 文件格式 | 所属阶段与定位 | 包含内容 | 缺失 / 边界限制 |
 | :--- | :--- | :--- | :--- |
 | **`.save.json`** | `beyond-simulator` 源码级创作工程存档 | 客户端 UI 模板树、服务端容器、内联+磁盘 `.lua` 源码、模拟 `serverLogic`（变量/信号）、TDD 测试用例、`controlGuidChanges` 账本、`scriptSync` 路径配置 | 仅用于模拟器与 Web 编辑器，千星沙箱真机无法直接读取 |
-| **`.gia`** | 千星沙箱「资产导入导出工具」交换包 | 单个或部分组合 UI 控件模板树 + 挂载的客户端 Lua 脚本 | **不含整张关卡环境**（无地形、无相机、无阵营槽位、无 3D 物件）；**导入真机时会被编辑器重新分配客户端模板 GUID**，引发繁琐的索引回填与 Lua 同步 |
-| **`.gir`** | 原神客户端 `Beyond_Local_Save_Runtime` 真机运行缓存 | 真机实际下发的 UI 控件树（`f8.f1`）、明文 Lua 脚本（`f8.f19`）、地形（`f8.f7.f5`）、相机（`f8.f8`）、关卡设置、计时器、全局音频、3D 预制体/实体/装饰物、多语言等 | 剥离了服务端蓝图节点图（`gil.f10`）；且本地试玩（`isTrial:True`）仅走内存流式加载，不会落盘新 `.gir` |
-| **`.gil`** | 千星沙箱 `7.2.0` **完整关卡编辑器工程存档** | `f7` 地形、`f9` UI 控件组（`+500` 编辑器偏移 schema）、`f10` 服务端节点图、`f11` 关卡设置、`f18` 相机、`f50` 客户端脚本（含 `f5` 内联源码，**导入沙箱自动解包至 `external_lua_file\<f3>` 且保留原始挂载 ID！**）等全部 45+ 顶层字段 | `beyond-simulator` 无法直接读写 `.gil` |
+| **`.gia`** | 千星沙箱「资产导入导出工具」交换包（容器 `kind = 3`） | 单个或部分组合 UI 控件模板树 + 挂载的客户端 Lua 脚本 | **不含整张关卡环境**（无地形、无相机、无阵营槽位、无 3D 物件）；**导入真机时会被编辑器重新分配客户端模板 GUID**，需配合索引回填与 Lua 同步 |
+| **`.gir`** | 原神客户端 `Beyond_Local_Save_Runtime` 真机运行缓存 | 真机下发的运行时 UI 树、客户端脚本、地形、相机、关卡设置与场景数据等 | 剥离了服务端蓝图节点图；且本地试玩（`isTrial:True`）仅走内存流式加载，不会落盘新 `.gir`；模拟器无法直接打开 |
+| **`.gil`** | 千星沙箱 `7.2.0` **完整关卡编辑器工程存档**（容器 `kind = 2`） | `f7` 地形、`f9` UI 控件组（`+500` 编辑器偏移 schema）、`f10` 服务端节点图、`f11` 关卡设置、`f18` 相机、`f50` 客户端脚本（含 `f5` 内联源码，导入沙箱自动解包至 `external_lua_file\<f3>` 且保留原始挂载 ID）等完整顶层字段 | `beyond-simulator` 无法直接读写 `.gil` |
 
-基于上述底层协议特性，`gir-to-gil` 与 `beyond-simulator`（`.save.json` + `.gia`）形成 **四大高价值互补闭环**：
+基于上述边界，本仓库在 `lib/gil-parser/` 单独抽离了一套**零依赖、可独立复用的 `.gil` / `.gia` 解析模块**，与 `.save.json` + `.gia` 工作流形成清晰解耦的三大协同能力：
 
-#### 互补场景 1：存量优秀奇域关卡逆向学习与二次迭代（`.gir` → `gir-to-gil` → `.save.json`）
-- **痛点**：开发者在千星奇域玩到优秀的 2D+Lua 关卡（缓存为 `.gir`），想在 `beyond-simulator` 中拆解学习其 UI 层级与 Lua 状态机，但模拟器既打不开 `.gir` 也打不开 `.gil`。
-- **联用闭环**：
-  1. 运行 `gir_to_gil.py` 一键提取出 100% 干净的 `lua/*.lua` 明文源码（自动剥离 18 字节 `local _ENV = ...;` 运行时前缀）以及完整的 **Script Mount Table（脚本挂载清单：控件层级路径、控件类型、控件 ID、挂载脚本 ID/路径）**。
-  2. AI 读取挂载清单与 `lua/` 目录（或通过轻量转换脚本读取 `gir.f8.f1` UI 树），直接在工作区构建对应的 `.save.json`，随即进入 `beyond-simulator` 进行单步时钟调试、编写 TDD 回归用例与功能改造！
+#### 协同场景 1：`.gil` 完整关卡存档的 UI GUID 与 Lua 脚本静态核查（`.gil` → `lib/gil-parser` → `gil-manifest.json`）
+- **痛点**：开发者从千星沙箱导出或保存整张 `.gil` 关卡后，想核对里面每个 UI 控件模板的实际 GUID、控件层级、`f74` 脚本挂载以及 `f50` 内联 Lua 源码是否与 `.save.json` / 工作区一致，但模拟器本身不读取 `.gil`。
+- **协同闭环**：
+  1. 运行 `npm run gil-parse -- inspect <stage.gil>` 或 `bridge-manifest`，即可在不依赖 `.proto` 编译的前提下解封 20 字节大端头 + `00 00 06 79` 尾标容器，提取完整的 `f50` 客户端脚本清单（含 SHA-256）与 `f9`/`f74` UI 脚本挂载表。
+  2. 运行 `npm run gil-parse -- extract-lua <stage.gil> --out <dir>`，可将 `.gil` 内联 Lua 与 `gil-manifest.json` 导出到指定目录，便于与 `beyond-simulator` 的 `controlGuidChanges` 及 `default_import_file` 源码比对同步。
 
-#### 互补场景 2：全新纯 2D 游戏的「免 GIA 重算 GUID 直出 `7.2.0` `.gil` 整关包」超车路径
-- **痛点**：在标准 `.gia` 流程中，新游戏每次首次导入千星沙箱都要经历「导出 GIA → 进游戏加载外部资产 → 转存 → 手工建布局挂容器 → 逐个查客户端模板新索引（或锚点自动推算）→ 回填模拟器 `setControlGuid` → 同步改写 Lua 引用」的漫长人工链路。
-- **联用闭环**：
-  - `gir-to-gil` 已经内置了经过实机字节级验证的 `resources/blank_template.gil`（45 字段 `7.2.0` 空白骨架）以及完整的 **`f9`（UIControlGroup `+500` 偏移序列化器）** 和 **`f50`（ClientScripts 内联 `f5` 打包器）**！
-  - 最关键的是：**当千星沙箱直接导入整张 `.gil` 关卡存档时，`f9` 中的控件 GUID、`f74.f2` 脚本挂载关系以及 `f50` 中的脚本 ID 原样保留，且沙箱会自动把 `f50.f5` 内联 Lua 源码解包释放到 `Beyond_Local_Save_Level\<编辑器ID>\external_lua_file\<f3>`，零手工复制、零 GUID 漂移！**
-  - 因此，对于全新立项的独立 2D+Lua 游戏，可在插件中提供一个 `save_json_to_gil.py` 桥接脚本（复用 `gir_to_gil.py` 的 `blank_template.gil` + `f9`/`f50`/`f11`/`f18` 编码器），在 Step 6 模拟器测试全绿后，**既可导出传统 `.gia` 资产包（用于合并进已有大型关卡），也可直接编译出一张开箱即玩的完整 `7.2.0` `.gil` 关卡文件**，一步直达 `qxqy_script_sync` 热更新阶段！
+#### 协同场景 2：`.gia` 与 `.gil` 二进制容器完整性校验与 Raw Protobuf 排障
+- **痛点**：在导入 `.gia` 导出包或排查 `.gil` 存档结构异常时，缺少零依赖的轻量容器校验与原始字段查看工具。
+- **协同闭环**：
+  - `lib/gil-parser/` 参考 `luern0313/UGC-File-Generate-Utils` 的 24 字节头尾帧规范与 `decode_raw` 思路，同时支持 `.gil`（`kind = 2`）与 `.gia`（`kind = 3`）的容器校验（`verify`）与无损 Protobuf 树状输出（`raw`），帮助在 Step 7 真机交付前后快速定位二进制封包或字段偏移问题。
 
-#### 互补场景 3：「3D 大世界探索 + 2D Lua 机关/卡牌/经营小游戏」混合关卡协同生产
-- **分工协同**：`gir-to-gil` 负责还原、裁剪或校验整张 3D 宿主关卡底座（`f7` 地形、`f4/f5` 静态与动态交互物件、`f1=5` 碰撞触发区、`f1=17` 交互页签、`f18` 镜头模板、`f23` 全局音频、`f35` 多语言表）；而其中嵌套的高复杂度 2D 交互界面（如打牌、开锁、音游、背包商店 UI）在 `beyond-simulator` 中通过 `.save.json` 完成高频 TDD 开发与 AI 盲测，最终以 `.gia` 局部组合导出（`qxqy_studio_export` 支持子树部分导出！）精准嵌入该 `.gil` 3D 关卡，并用 `miliastra-knowledge` 配好服务端交互触发信号节点图。
-
-#### 互补场景 4：真机发布/缓存后的二进制级 Roundtrip 验真与灾难恢复
-- **联用闭环**：当游戏在千星沙箱完成合入并生成运行时 `.gir` 缓存后（注意避开 `isTrial:True` 纯内存试玩态），调用 `gir_to_gil.py --dry-run` 对真机产出的 `.gir` 做反向静态审计：独立校验 `f8.f19` 内联 Lua 源码 SHA-256 是否与工作区 `.lua` 完全一致、`f74.f2` 控件脚本挂载是否漏挂、`UIVec2` 坐标与多语言条目是否完整，为 Step 7（`runtime=device`）提供二进制级客观证据；若本地工程意外损坏，还能随时从 `.gir` 逆向恢复出完整的 `.gil` + `lua/` 源码目录。
+#### 协同场景 3：「3D 宿主关卡 `.gil` + 2D Lua 交互界面 `.gia`」分层协作
+- **分工协同**：整张 3D 宿主关卡在千星沙箱以 `.gil` 维护（地形、实体、触发区、相机、全局音频、服务端蓝图节点图）；其中嵌套的高复杂度 2D 交互界面（如打牌、开锁、音游、背包商店 UI）在 `beyond-simulator` 中通过 `.save.json` 完成高频 TDD 开发与 AI 盲测，最终以 `.gia` 局部组合导出（`qxqy_studio_export`）精准嵌入该 `.gil` 关卡，再配合 `lib/gil-parser/` 做脚本挂载与 GUID 清单复核，并用 `miliastra-knowledge` 配好服务端交互触发信号节点图。
 
 ---
 
@@ -378,8 +373,9 @@ flowchart LR
 ├── assets/
 │   └── logo.svg                         # 128x128+ 透明底高对比度图标（含 10% 留白）
 ├── bin/
-│   ├── mcp-workspace-router.mjs         # 多工作区 Stdio JSON-RPC 动态路由网关 + MCP App UI 资源服务
-│   └── save-to-gil-bridge.py            # 可选增强：复用 gir-to-gil 骨架将 .save.json 直编为 7.2.0 .gil
+│   └── mcp-workspace-router.mjs         # 多工作区 Stdio JSON-RPC 动态路由网关 + MCP App UI 资源服务
+├── lib/
+│   └── gil-parser/                      # 独立零依赖 .gil / .gia 容器校验、Raw Protobuf、UI 挂载与 Lua 提取模块
 ├── scripts/
 │   ├── sync-workspace-hook.mjs          # SessionStart / PreToolUse 动态捕获 workspacePaths 写入 ${PLUGIN_DATA}
 │   └── workflow-guard-hook.mjs          # Step 1-4 模拟器锁、2D/3D 知识库隔离锁、未清账 GUID 同步锁、Stop 证据校验
@@ -405,7 +401,7 @@ flowchart LR
     │       ├── 04-art-assets.md         # 增强：增补 browser 子代理驱动 https://qx.070077.xyz WebMCP 拼图指引
     │       ├── 05-lua-implementation.md
     │       ├── 06-simulator-testing.md  # 增强：增补 run_workflow 隔离盲测与 :4173 浏览器 60FPS 动效实测指引
-    │       └── 07-device-validation.md  # 增强：增补 MCP App 一键回传 GUID 账本与 gir-to-gil 整关直出/验真闭环
+    │       └── 07-device-validation.md  # 增强：增补 MCP App 一键回传 GUID 账本与独立 .gil 解析核验指引
     └── qxqy-simulator/
         └── SKILL.md                     # 模拟器句柄、确定性手动时钟 step、部分 GIA 导出、GUID 校准与 script_sync 操作手册
 ```
@@ -420,4 +416,4 @@ flowchart LR
    - Step 2 用 `generative_ui` 侧边栏全高独立 HTML Artifact + `RequestFeedback` 实现聊天内原生试玩与一键审批；
    - Step 4 用 `browser` 子代理自动驱动 `https://qx.070077.xyz` 拼图与 WebMCP 工具；
    - Step 6 用 `run_workflow` 启动真正零上下文泄漏的黑盒盲测子代理，并用 `browser` 子代理补齐 Host PNG 无法覆盖的 `beyond-simulator-web` 60 FPS 真音频/视频动效实测；
-   - Step 7 用 MCP App 的 `app.updateModelContext()` / `app.sendMessage()` 消灭手动复制粘贴 GUID 同步提示词的断点，并与本机 `gir-to-gil` 打通 `.gir` 逆向导入与 `7.2.0` `.gil` 免重算 GUID 整关直出能力。
+   - Step 7 用 MCP App 的 `app.updateModelContext()` / `app.sendMessage()` 消灭手动复制粘贴 GUID 同步提示词的断点，并配套独立的 `lib/gil-parser/` 模块支持 `.gil` / `.gia` 容器校验、Lua 源码提取与 UI 脚本挂载对账。

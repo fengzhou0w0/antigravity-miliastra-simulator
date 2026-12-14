@@ -9,7 +9,8 @@
   },
   "scripts": {
     "sync-upstream": "node ./scripts/sync-upstream-skills.mjs",
-    "test": "node --test ./tests/smoke.test.mjs",
+    "gil-parse": "node ./lib/gil-parser/cli.mjs",
+    "test": "node --test ./tests/smoke.test.mjs ./tests/gil-parser.test.mjs",
     "install:win": "pwsh -NoProfile -ExecutionPolicy Bypass -File ./scripts/install.ps1",
     "install:unix": "bash ./scripts/install.sh"
   },

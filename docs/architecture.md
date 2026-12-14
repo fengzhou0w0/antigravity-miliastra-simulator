@@ -23,6 +23,7 @@ Antigravity 2.0 Host
 │           ├── 对齐上游 Host/Origin 满足 web/server.js 防 CSRF 校验
 │           └── 精准剥离响应头 frame-ancestors 'none' 打通右侧面板内嵌
 ├── rules/AGENTS.md (~3.2KB 无 Frontmatter 常驻路由)
+├── lib/gil-parser/ (独立零依赖 .gil/.gia 容器校验、Protobuf 解码、UI 挂载与 Lua 提取模块)
 └── skills/
     ├── qxqy-game-studio/ (+ workflows/qxqy_studio_pipeline.py)
     ├── qxqy-simulator/

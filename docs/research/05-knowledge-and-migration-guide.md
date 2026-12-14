@@ -77,7 +77,7 @@ flowchart LR
 
 逆向 `dsh-plugin-beyond-simulator@2.4.2` 与 `dsh-plugin-miliastra-toolbox@0.2.0` 后可以看到，DeepSeek Harness 相比普通客户端手工配 `beyond-simulator-mcp` + `beyond-simulator-web`，核心多做了 **会话级工作区自动绑定、右侧内嵌可视化面板、4.5KB 导演级预设 + 七步 Skill 自动注入、多模态进程内双截图、以及异构看图子代理盲测**。
 
-在 **Antigravity 2.0** 中，我们不仅能 100% 原生对标全部 8 项核心体验，还能在 **物理门禁可靠性、多工作区并发隔离、零出站 HTML 原型试玩、Web 美术工具自动化操控与 `.gil` 整关直出** 五个维度实现全面反超：
+在 **Antigravity 2.0** 中，我们不仅能 100% 原生对标全部 8 项核心体验，还能在 **物理门禁可靠性、多工作区并发隔离、零出站 HTML 原型试玩、Web 美术工具自动化操控与独立 `.gil`/`.gia` 二进制解析核验** 五个维度实现全面反超：
 
 > [!IMPORTANT]
 > **本机前置优势核验结果**：你的机器已安装 **Node.js `v26.14.0`**（高于要求的 v22+），且千星知识库插件 **`miliastra-toolbox`（v1.2.0，含远端 MCP + `miliastra-knowledge` / `miliastra-knowledge-lua` 双 Skill）已经安装在全局插件目录并处于启用状态**！因此我们只需补齐另一半——全局插件 **`beyond-simulator`**。
@@ -91,7 +91,7 @@ flowchart LR
 | **3** | **「千星 2D+Lua 游戏制作」预设** | 插件 `rules/AGENTS.md`（~3.2KB 轻量常驻路由）自动识别千星任务 + `qxqy-hook-engine.mjs` **五大代码级物理硬门禁** + `run_workflow` 独立上下文编排 | 把 DSH 靠提示词叮嘱的软约束升级为 **PreToolUse / Stop 代码级硬拦截**（Steps 1–4 物理锁死模拟器、盲测物理封杀读源码与按名 `click`、Steps 1–6 物理封杀 3D 节点工具） |
 | **4** | **Step 2（课件 03）HTML 原型试玩** | 先派 `browser` 子代理跑通 6 大状态与 360px 触控预检，再用 `generative_ui` 输出侧边栏全高独立 HTML Artifact | DSH 无内置网页工具需用户手动去文件夹打开；Antigravity **聊天侧栏零出站即点即玩**且呈交前已做 AI 冒烟测试 |
 | **5** | **右侧内嵌模拟器 + AI 自动试玩** | `sidecars/web/` 同源回环反向代理（精准剥离 `web/server.js` 硬编码的 `frame-ancestors 'none'` 并对齐 `Host/Origin`），支持右侧辅助面板与 MCP App 双入口打开编辑器；MCP `manual` 时钟双截图 + `browser` 子代理 60FPS 动效/真音频双轨实测 | 攻克 `beyond-simulator-web` 原生 CSP 禁止 iframe 内嵌的限制，同时补齐 WebM 视频动效与 WebMCP 的真实浏览器测试 |
-| **6** | **GIA 导入后 GUID 校准与 Lua 同步** | `open_qxqy_studio` MCP App 顶栏内置**「一键推送 GUID 账本给 AI」**按钮，通过 `postMessage` JSON-RPC 直传当前对话完成内联+磁盘双同步 | 消灭手动点击复制提示词再粘贴回聊天框的断点；全新纯 2D 关卡还可联动本机 `gir-to-gil` 骨架直出免 GUID 漂移的 `7.2.0` `.gil` 整关包 |
+| **6** | **GIA 导入后 GUID 校准与 Lua 同步** | `open_qxqy_studio` MCP App 顶栏内置**「一键推送 GUID 账本给 AI」**按钮，通过 `postMessage` JSON-RPC 直传当前对话完成内联+磁盘双同步 | 消灭手动点击复制提示词再粘贴回聊天框的断点；配套独立的 `lib/gil-parser/` 模块，还可离线校验 `.gil`/`.gia` 容器并导出 UI 控件 GUID 与脚本挂载对账清单 |
 | **7** | **`default_import_file` 实机热更** | 原生 `qxqy_script_sync` 6 动作（`discover` 自动扫本机 `BeyondLocal` → `configure → save → preview → apply`）+ Hook 前置未清账 GUID 拦截锁 | 双重防呆锁死，杜绝带着未同步的旧控件索引误覆盖实机脚本 |
 | **8** | **2D 美术拼图与图元拟合联动** | 插件内置 `miliastra-image-css-builder` / `svg-builder` / `asset-selector` 三大 Skill + `browser` 子代理自动上传参考图操控 `qx.070077.xyz`（WebMCP）与 `qx-img.070077.xyz` | 打通「参考图 → 本地 16 核图元拟合 → WebMCP 选材精修 → 导出 GIA/Lua 合入存档」全自动流水线 |
 

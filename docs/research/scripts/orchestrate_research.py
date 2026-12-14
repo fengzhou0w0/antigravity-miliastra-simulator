@@ -52,7 +52,7 @@ tasks = [
    - `mcp_config.json` 如何配置 `beyond-simulator-mcp`？特别是当用户切换不同游戏项目工作区时，`--workspace` 参数如何自动适配当前工作区（或者用 wrapper 脚本自动读取工作区 CWD，免去每次手改绝对路径）？
    - DeepSeek Harness 的「Agent 预设（千星 2D+Lua 游戏制作）」在 Antigravity 中如何通过 **Plugin (`rules/AGENTS.md` + `skills/qxqy-game-studio` + `hooks.json`) + Orchestrator (`run_workflow`)** 实现同款甚至更强的自动化闭环？
    - DeepSeek Harness 内置查看工程与 Step 03 HTML 原型试玩，在 Antigravity 中如何结合 `generative_ui`（对话内直接渲染可交互 HTML 游戏原型）、`beyond-simulator-web` 后台常驻进程 / MCP App 侧边栏面板、以及 `browser` 子代理（还能直接操作支持 WebMCP 的 `https://qx.070077.xyz` 拼图工具与本地 Web 模拟器自动试玩！）实现？
-   - 本机已有的 `gir-to-gil` 技能如何与这套 `.gia` + `.save.json` 工作流互补？
+   - 千星奇域 `.gil` / `.gia` / `.gir` / `.save.json` 四大文件格式如何定位边界，以及如何通过独立的 `.gil` 解析模块与这套 `.gia` + `.save.json` 工作流协同？
 4. 将完整的 Antigravity 原生技术映射报告写入 `{scratch_dir}\\03-antigravity-native-mapping.md`，并通过 `finish` 返回核心架构要点（不少于 1000 字）。""",
     },
 ]
