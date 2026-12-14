@@ -21,7 +21,7 @@
 | **一键 GUID 账本回传** | MCP App 顶栏内置「一键推送 GUID 账本给 AI」按钮 | 无需复制提示词再粘贴回对话框，自动触发内联 `scripts[].source` + 磁盘 `.lua` 语义双同步 |
 | **原生 Orchestrator 编排** | `skills/qxqy-game-studio/workflows/qxqy_studio_pipeline.py` | 基于 `run_workflow` 驱动独立无历史上下文完成 1A 卡片两步盲审、Step 3/4 并行规格与 Step 6 真黑盒玩家盲测 |
 | **2D 美术自动化闭环** | 内置 `css-builder` / `svg-builder` / `asset-selector` 三大 Skill + `browser` 子代理 | 全自动驱动 `qx.070077.xyz`（WebMCP 拼图）与 `qx-img.070077.xyz`（16 核图元拟合 + 经典/超限 GIA 转换） |
-| **独立 `.gil`/`.gia` 解析模块** | `lib/gil-parser/`（零依赖 Node.js ESM 模块 + CLI `npm run gil-parse`） | 支持 `.gil`/`kind=2` 与 `.gia`/`kind=3` 容器校验、无损 Raw Protobuf 调试、`f50` Lua 源码提取及 `f9`/`f74` UI 脚本挂载对账清单导出 |
+| **独立 `.gil`/`.gia` 双向桥接** | `lib/gil-parser/` + `qxqy_gil_*` 路由工具 + 独立 `qxqy-gil-bridge` Skill | 零侵入上游代码，支持 `.gil` UI 按功能拆组提取（默认同出 `.gia` + `.save.json` + 溯源账本 + `lua/`）、单一功能 UI 直接无损置入新 `.gil` 及原位回写全量字节校验 |
 
 ---
 
@@ -79,6 +79,9 @@ npm run gil-parse -- inspect ./stage.gil
 npm run gil-parse -- extract-lua ./stage.gil --out ./extracted-lua
 npm run gil-parse -- patch ./stage.gil --from-lua-dir ./extracted-lua --out ./stage.patched.gil
 npm run gil-parse -- patch ./stage.gil --from-save ./game.save.json --out ./stage.patched.gil
+npm run gil-parse -- catalog-ui ./stage.gil
+npm run gil-parse -- extract-ui ./stage.gil --name "客户端控件容器" --all-scripts --out ./extracted-ui
+npm run gil-parse -- inject-ui ./stage.gil --gia ./ui.gia --out ./stage.with-ui.gil
 npm run gil-parse -- bridge-manifest ./stage.gil --out ./gil-manifest.json
 npm run gil-parse -- raw ./asset.gia
 ```

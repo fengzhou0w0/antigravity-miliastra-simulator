@@ -2,6 +2,16 @@
 
 All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliastra-simulator`) will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Bidirectional `.gil` ↔ Client UI Bridge (`lib/gil-parser/ui-catalog.mjs`, `gia-bridge.mjs`, `save-bridge.mjs`)**:
+  - `catalogGilUiUnits()` / `npm run gil-parse -- catalog-ui`: Classifies `.gil` `f9` client UI into extractable functional units (server `客户端控件容器` `kindCode=82` + client root subtrees and independent client templates) while protecting built-in HUD layouts.
+  - `buildGiaFromGilUnits()` & `extractGilUiBundle()` / `npm run gil-parse -- extract-ui`: Extracts selected (or all) functional UI units from `.gil` into official standard `.gia`, ready-to-open `qxqy-simulator-save` v4 `.save.json`, `gil-ui-bridge.json` provenance + raw-bytes snapshot manifest, and `lua/` sources together by default.
+  - `injectGiaIntoGil()` & `injectGiaFileIntoGil()` / `npm run gil-parse -- inject-ui`: Losslessly injects single-function client UI (`mode=add`) or performs bridge-backed in-place replacement (`mode=replace`) directly into `.gil` `f9`/`f50` with automatic GUID collision remapping, internal reference/mount rewriting, unknown `f505` component snapshot preservation, default non-overwrite new-file output, and full `verifyInjectedGil()` byte-level verification.
+- **Upstream-Safe MCP Router Tools (`bin/mcp-workspace-router.mjs`)**: Added independent-namespace tools `qxqy_gil_inspect_ui`, `qxqy_gil_extract_ui`, and `qxqy_gil_inject_ui` (supporting one-shot injection directly from an active simulator `handle` via upstream `qxqy_studio_export`, or from any `.gia` file) with Gate D pending-GUID protection in `scripts/qxqy-hook-engine.mjs`.
+- **Standalone Bridge Skill (`skills/qxqy-gil-bridge/SKILL.md`)**: Isolated from upstream-synced skill directories so `npm run sync-upstream` remains 100% conflict-free.
+
 ## [1.0.0] - 2026-12-14
 
 ### Added

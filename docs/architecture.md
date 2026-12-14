@@ -14,6 +14,7 @@ Antigravity 2.0 Host
 │   └── bin/mcp-workspace-router.mjs
 │       ├── 懒启动 & 池化 beyond-simulator-mcp (--workspace <ws>)
 │       ├── 句柄命名空间重写 ws-<sha1_8>:project-<n>（防并发碰撞 + 跨会话盲测接力）
+│       ├── 独立命名空间 .gil UI 双向桥接工具 qxqy_gil_inspect_ui / qxqy_gil_extract_ui / qxqy_gil_inject_ui（零侵入上游）
 │       └── MCP App ui://miliastra-simulator/studio.html（顶栏一键推送 GUID 账本给 AI）
 ├── sidecars/web/sidecar.json (SIDECAR_UI_ENTRYPOINT_AUX_PANE)
 │   └── sidecars/web/main.mjs
@@ -23,8 +24,9 @@ Antigravity 2.0 Host
 │           ├── 对齐上游 Host/Origin 满足 web/server.js 防 CSRF 校验
 │           └── 精准剥离响应头 frame-ancestors 'none' 打通右侧面板内嵌
 ├── rules/AGENTS.md (~3.2KB 无 Frontmatter 常驻路由)
-├── lib/gil-parser/ (独立零依赖 .gil/.gia 容器校验、Protobuf 解码、UI 挂载与 Lua 提取模块)
+├── lib/gil-parser/ (独立零依赖 .gil/.gia 解析、Lua 补丁、UI 功能拆组、.gia/.save.json 双向提取与无损置入模块)
 └── skills/
+    ├── qxqy-gil-bridge/ (本项目独立 .gil ↔ UI 双向桥接工作流 Skill，sync-upstream 零覆盖)
     ├── qxqy-game-studio/ (+ workflows/qxqy_studio_pipeline.py)
     ├── qxqy-simulator/
     ├── miliastra-image-css-builder/
