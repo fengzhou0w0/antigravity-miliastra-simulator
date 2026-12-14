@@ -1,6 +1,6 @@
 # Standalone `.gil` / `.gia` Parser & Lossless Patcher Module (`lib/gil-parser`)
 
-零依赖的 Node.js 22+ ESM 独立模块，用于解析、校验、**局部无损补丁与重打包**《原神》千星奇域（Miliastra Wonderland）**`.gil`（7.2.0 完整关卡存档，`kind = 2`）**与 **`.gia`（资产导出包，`kind = 3`）** 的二进制容器与 Protobuf 载荷，提取并回写客户端 Lua 脚本（`f50`）与 UI 控件树/脚本挂载（`f9` / `f74`），用于与 `beyond-simulator`（`.save.json`）及实机 `default_import_file` 工作流闭环协同。
+零依赖的 Node.js 22+ ESM 独立模块，用于解析、校验、**局部无损补丁与重打包**，以及 **`.gil` ↔ 千星模拟器客户端 UI 双向提取与无损置入**《原神》千星奇域（Miliastra Wonderland）**`.gil`（7.2.0 完整关卡存档，`kind = 2`）**与 **`.gia`（资产导出包，`kind = 3`）** 的二进制容器与 Protobuf 载荷。
 
 > 容器头尾帧格式与 Raw Protobuf 调试输出设计参考了开源项目 [luern0313/UGC-File-Generate-Utils](https://github.com/luern0313/UGC-File-Generate-Utils)（Apache License 2.0），并遵循本仓库 `GPL-3.0-or-later` 协议发布。
 
@@ -36,7 +36,11 @@
 4. **千星模拟器直连加载器**：
    - `loadSimulatorSavePatches()` 直接读取 `.save.json`（严格按模拟器规则：**非空内联 `source` 优先**，否则回退读取工作区磁盘 `path`，自动识别 `scriptSync` 目录映射并巡检未清账的 `controlGuidChanges`）；
    - `loadLuaDirPatches()` 直接读取 `extract-lua` 导出目录（自动复用 `gil-manifest.json` 的脚本 GUID）或任意工作区 Lua 目录。
-5. **重打包后自动全量校验（`verifyPatchedGil`）**：校验 24B 容器头尾、`u1`/`u2`/`kind` 保留、Protobuf 无损往返、全部未修改顶层段字节一致性、`f50` 未修改条目及修改条目内非源码子字段字节一致性、回写后源码 SHA-256 一致性、`f9` 未修改控件字节一致性，以及 `f9 -> f50` 跨表悬空挂载检查。
+5. **重打包后自动全量校验（`verifyPatchedGil` / `verifyInjectedGil`）**：校验 24B 容器头尾、`u1`/`u2`/`kind` 保留、Protobuf 无损往返、全部未修改顶层段字节一致性、`f50` 未修改条目及修改条目内非源码子字段字节一致性、回写后源码 SHA-256 一致性、`f9` 未修改控件字节一致性、`f9` 零重复 ID / 零悬空父子与 `rootChildRef` 指针，以及 `f9 -> f50` 跨表悬空挂载检查。
+6. **客户端 UI 功能拆组、双向 `.gia` / `.save.json` 提取与无损置入（`ui-catalog.mjs` / `gia-bridge.mjs` / `save-bridge.mjs`）**：
+   - 自动识别并保护内置 HUD 布局，将 `.gil` 中的服务端「客户端控件容器（`82`）」与各个客户端控件模板按功能拆组；
+   - `extractGilUiBundle()` 默认同时生成 **标准 `.gia` + 可直接打开的 `qxqy-simulator-save` v4 `.save.json` + `gil-ui-bridge.json` 溯源快照账本 + `lua/` 源码**；
+   - `injectGiaIntoGil()` / `injectGiaFileIntoGil()` 支持「单一功能 UI 新增置入（`mode=add`）」与「按溯源账本原位无损替换（`mode=replace`）」，自动完成全量内部 GUID/父子/`rootChildRef`/按钮四态/`f74` 脚本挂载重写、未知 `f505` 组件快照保底合并，并默认输出新 `.gil` 文件绝不覆写源文件。
 
 ---
 
@@ -70,6 +74,18 @@ npm run gil-parse -- patch ./stage.gil --from-save ./my-game.save.json --workspa
 
 # 9. 使用声明式 JSON 补丁文件并仅在内存中预检校验（不落盘）
 npm run gil-parse -- patch ./stage.gil --patch-file ./patch.json --dry-run
+
+# 10. 盘点 .gil 中的全部可提取客户端 UI 功能单元（服务端控件容器 + 客户端模板）
+npm run gil-parse -- catalog-ui ./stage.gil
+
+# 11. 提取指定（或全部）客户端 UI，默认同时生成 .gia + .save.json + gil-ui-bridge.json + lua/
+npm run gil-parse -- extract-ui ./stage.gil --name "客户端控件容器" --all-scripts --out ./extracted-ui
+
+# 12. 将单一功能客户端 UI (.gia) 无损置入目标 .gil（默认输出 <stem>.patched.gil）
+npm run gil-parse -- inject-ui ./stage.gil --gia ./shop-panel.gia --out ./stage.with-shop.gil
+
+# 13. 迭代完成后携带 gil-ui-bridge.json 原位无损回写并输出新 .gil
+npm run gil-parse -- inject-ui ./stage.gil --gia ./reexported.gia --bridge ./extracted-ui/gil-ui-bridge.json --out ./stage.v2.gil
 ```
 
 ---

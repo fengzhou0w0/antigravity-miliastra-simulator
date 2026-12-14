@@ -236,17 +236,19 @@ if (event === 'PreToolUse') {
       process.exit(0);
     }
 
-    // [Gate D] Pending controlGuidChanges protection before script_sync apply
-    if (
-      gates.gateD_requireGuidAckBeforeSync &&
-      mcp.toolName === 'qxqy_script_sync' &&
-      String(mcp.args?.action || '') === 'apply'
-    ) {
+    // [Gate D] Pending controlGuidChanges protection before script_sync apply or simulator-handle gil inject
+    const isSyncApply =
+      mcp.toolName === 'qxqy_script_sync' && String(mcp.args?.action || '') === 'apply';
+    const isGilInjectFromHandle =
+      mcp.toolName === 'qxqy_gil_inject_ui' &&
+      typeof mcp.args?.handle === 'string' &&
+      mcp.args.handle.trim().length > 0;
+    if (gates.gateD_requireGuidAckBeforeSync && (isSyncApply || isGilInjectFromHandle)) {
       const pending = hasPendingGuidChanges(workspace, proj.saveFiles);
       if (pending) {
         process.stdout.write(JSON.stringify({
           decision: 'deny',
-          reason: `【实机同步安全门禁】检测到存档 ${pending.file} 仍有 ${pending.count} 条未核销的 controlGuidChanges 控件索引变更！请先按语义同步存档内联 scripts[].source 与工作区 .lua 源文件中的模板索引引用，并调用 acknowledgeControlGuidChanges 清账后再执行 apply。`,
+          reason: `【实机同步安全门禁】检测到存档 ${pending.file} 仍有 ${pending.count} 条未核销的 controlGuidChanges 控件索引变更！请先按语义同步存档内联 scripts[].source 与工作区 .lua 源文件中的模板索引引用，并调用 acknowledgeControlGuidChanges 清账后再执行 ${isGilInjectFromHandle ? 'qxqy_gil_inject_ui' : 'apply'}。`,
         }));
         process.exit(0);
       }

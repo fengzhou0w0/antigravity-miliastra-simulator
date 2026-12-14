@@ -8,6 +8,14 @@ import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  CONTAINER_KIND,
+  WIRE_TYPE,
+  encodeField,
+  encodePackedVarints,
+  parseGil,
+  wrapContainer,
+} from '../lib/gil-parser/index.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
@@ -160,6 +168,23 @@ test('2. Hook engine enforces all 5 gates and respects .qxqy-gates.json override
     assert.equal(gateD.decision, 'deny');
     assert.match(gateD.reason, /controlGuidChanges/);
 
+    // Gate D must also protect qxqy_gil_inject_ui when injecting from active simulator handle
+    const gateDGilBlock = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-1',
+      workspacePaths: [ws],
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'miliastra-simulator_miliastra-simulator', ToolName: 'qxqy_gil_inject_ui', Arguments: { targetGilPath: 'a.gil', handle: 'ws-1:project-1' } } },
+    }, { PLUGIN_DATA: dataDir });
+    assert.equal(gateDGilBlock.decision, 'deny');
+
+    const gateDGilInspectAllow = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-1',
+      workspacePaths: [ws],
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'miliastra-simulator_miliastra-simulator', ToolName: 'qxqy_gil_inspect_ui', Arguments: { gilPath: 'a.gil' } } },
+    }, { PLUGIN_DATA: dataDir });
+    assert.equal(gateDGilInspectAllow.decision, 'allow');
+
     // Gate E: Stop requires runtime=simulator evidence at Step 6, guarded by continuationActive
     const gateEBlock = runHook({
       hookEventName: 'Stop',
@@ -246,6 +271,9 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.ok(names.includes('qxqy_project_open'), 'must expose upstream qxqy_project_open');
     assert.ok(names.includes('qxqy_workspace_status'), 'must expose router status tool');
     assert.ok(names.includes('open_qxqy_studio'), 'must expose MCP App launcher');
+    assert.ok(names.includes('qxqy_gil_inspect_ui'), 'must expose qxqy_gil_inspect_ui');
+    assert.ok(names.includes('qxqy_gil_extract_ui'), 'must expose qxqy_gil_extract_ui');
+    assert.ok(names.includes('qxqy_gil_inject_ui'), 'must expose qxqy_gil_inject_ui');
 
     const resRead = await rpc('resources/read', { uri: 'ui://miliastra-simulator/studio.html' });
     assert.equal(resRead.contents[0].mimeType, 'text/html;profile=mcp-app');
@@ -269,6 +297,82 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     const status = await rpc('tools/call', { name: 'qxqy_workspace_status', arguments: {} });
     assert.equal(status.structuredContent.pooledBackends.length, 2);
     assert.equal(status.structuredContent.activeHandles.length, 2);
+
+    // End-to-end single-function UI draw (via upstream qxqy_studio_patch) -> direct qxqy_gil_inject_ui into a .gil -> new file!
+    const minimalLayout = Buffer.concat([
+      encodeField(501, WIRE_TYPE.VARINT, 1073741825),
+      encodeField(502, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(11, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.VARINT, 1073741825)),
+        encodeField(501, WIRE_TYPE.VARINT, 1),
+        encodeField(502, WIRE_TYPE.VARINT, 5),
+      ])),
+      encodeField(505, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(12, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.LEN, '默认布局')),
+        encodeField(501, WIRE_TYPE.VARINT, 2),
+        encodeField(502, WIRE_TYPE.VARINT, 15),
+      ])),
+      encodeField(505, WIRE_TYPE.LEN, encodeField(503, WIRE_TYPE.LEN, encodeField(502, WIRE_TYPE.VARINT, 11))),
+    ]);
+    const minimalGil = wrapContainer(
+      Buffer.concat([
+        encodeField(1, WIRE_TYPE.VARINT, 1073741920),
+        encodeField(2, WIRE_TYPE.LEN, '路由直注测试关'),
+        encodeField(9, WIRE_TYPE.LEN, Buffer.concat([
+          encodeField(501, WIRE_TYPE.LEN, encodePackedVarints([1073741825])),
+          encodeField(502, WIRE_TYPE.LEN, minimalLayout),
+          encodeField(503, WIRE_TYPE.VARINT, 1),
+        ])),
+      ]),
+      { kind: CONTAINER_KIND.GIL }
+    );
+    const targetGilPath = join(wsA, 'target.gil');
+    writeFileSync(targetGilPath, minimalGil);
+
+    const getA2 = await rpc('tools/call', { name: 'qxqy_studio_get', arguments: { handle: handleA } });
+    const revA = getA2.structuredContent.revision;
+    const rootA = getA2.structuredContent.root || getA2.structuredContent.project?.root;
+    const childContainer = rootA?.children?.[0]?.id || rootA?.id;
+    const patchA = await rpc('tools/call', {
+      name: 'qxqy_studio_patch',
+      arguments: {
+        handle: handleA,
+        op: { op: 'add', parentId: childContainer, kind: 'textbox', name: '直注功能弹窗', expectedRevision: revA },
+      },
+    });
+    assert.ok(!patchA.isError, `patchA failed: ${JSON.stringify(patchA)}`);
+
+    // Switch workspaces.json back to wsA for relative output
+    writeFileSync(join(dataDir, 'workspaces.json'), JSON.stringify({ activeWorkspace: wsA }));
+    const injRes = await rpc('tools/call', {
+      name: 'qxqy_gil_inject_ui',
+      arguments: {
+        targetGilPath,
+        handle: handleA,
+        exportFormat: 'gia',
+      },
+    });
+    assert.ok(!injRes.isError, `qxqy_gil_inject_ui failed: ${JSON.stringify(injRes)}`);
+    assert.equal(injRes.structuredContent.ok, true);
+    assert.ok(injRes.structuredContent.outputGilPath.endsWith('target.patched.gil'));
+    assert.ok(existsSync(injRes.structuredContent.outputGilPath));
+    const parsedInjected = parseGil(readFileSync(injRes.structuredContent.outputGilPath));
+    assert.ok(parsedInjected.ui.widgets.some(w => w.name === '直注功能弹窗'));
+
+    // Now inspect & extract from the newly created .gil via MCP router!
+    const inspRes = await rpc('tools/call', {
+      name: 'qxqy_gil_inspect_ui',
+      arguments: { gilPath: injRes.structuredContent.outputGilPath },
+    });
+    assert.equal(inspRes.structuredContent.summary.serverContainerCount, 1);
+
+    const extRes = await rpc('tools/call', {
+      name: 'qxqy_gil_extract_ui',
+      arguments: { gilPath: injRes.structuredContent.outputGilPath, all: true },
+    });
+    assert.equal(extRes.structuredContent.ok, true);
+    assert.ok(existsSync(extRes.structuredContent.giaPath));
+    assert.ok(existsSync(extRes.structuredContent.savePath));
+    assert.ok(existsSync(extRes.structuredContent.bridgePath));
   } finally {
     try { child.stdin.end(); } catch {}
     await new Promise(r => {

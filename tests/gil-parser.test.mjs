@@ -13,20 +13,28 @@ import {
   GIL_SCRIPT_GUID_MAX,
   GIL_SCRIPT_GUID_MIN,
   WIRE_TYPE,
+  buildGiaFromGilUnits,
   buildSimulatorBridgeManifest,
+  catalogGilUiUnits,
+  convertGiaToSimulatorSave,
   encodeField,
   encodePackedVarints,
   extractGilLuaFiles,
+  extractGilUiBundle,
   formatRawProtobuf,
+  injectGiaFileIntoGil,
+  injectGiaIntoGil,
   inspectContainerHeader,
   loadLuaDirPatches,
   loadSimulatorSavePatches,
   parseGia,
+  parseGiaUiPackage,
   parseGil,
   parseProtobuf,
   patchGil,
   patchGilFile,
   unwrapContainer,
+  verifyInjectedGil,
   verifyPatchedGil,
   wrapContainer,
 } from '../lib/gil-parser/index.mjs';
@@ -653,6 +661,472 @@ test('8. Simulator .save.json loader, extract-lua -> edit -> patch roundtrip, an
     );
     assert.equal(ipRes.written, true);
     assert.equal(parseGil(readFileSync(inPlaceCopy)).levelName, '原地更新');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+function buildRichClientUiGil() {
+  const f32 = val => {
+    const b = Buffer.alloc(4);
+    b.writeFloatLE(val, 0);
+    return b;
+  };
+  const vec2 = (x, y) => Buffer.concat([encodeField(501, WIRE_TYPE.FIXED32, f32(x)), encodeField(502, WIRE_TYPE.FIXED32, f32(y))]);
+  const vec3 = (x, y, z) => Buffer.concat([
+    encodeField(1, WIRE_TYPE.FIXED32, f32(x)),
+    encodeField(2, WIRE_TYPE.FIXED32, f32(y)),
+    encodeField(3, WIRE_TYPE.FIXED32, f32(z)),
+  ]);
+  const rectTransform = (w, h, ox = 0, oy = 0) => Buffer.concat([
+    encodeField(501, WIRE_TYPE.LEN, vec3(1, 1, 1)),
+    encodeField(502, WIRE_TYPE.LEN, vec2(0.5, 0.5)),
+    encodeField(503, WIRE_TYPE.LEN, vec2(0.5, 0.5)),
+    encodeField(504, WIRE_TYPE.LEN, vec2(ox, oy)),
+    encodeField(505, WIRE_TYPE.LEN, vec2(w, h)),
+    encodeField(506, WIRE_TYPE.LEN, vec2(0.5, 0.5)),
+  ]);
+  const multiPlatformTransform = (kindType, w, h, ox = 0, oy = 0) => {
+    const rt = rectTransform(w, h, ox, oy);
+    const platforms = [0, 1, 2, 3].map(pt =>
+      encodeField(501, WIRE_TYPE.LEN, Buffer.concat([
+        ...(pt > 0 ? [encodeField(501, WIRE_TYPE.VARINT, pt)] : []),
+        encodeField(502, WIRE_TYPE.LEN, rt),
+      ]))
+    );
+    const mp = Buffer.concat([
+      ...platforms,
+      encodeField(502, WIRE_TYPE.VARINT, kindType),
+      encodeField(504, WIRE_TYPE.VARINT, 1),
+    ]);
+    return encodeField(505, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(11, WIRE_TYPE.LEN, Buffer.concat([encodeField(501, WIRE_TYPE.VARINT, 2), encodeField(12, WIRE_TYPE.LEN, Buffer.alloc(0))])),
+      encodeField(501, WIRE_TYPE.VARINT, 1),
+      encodeField(502, WIRE_TYPE.VARINT, 12),
+      encodeField(503, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(13, WIRE_TYPE.LEN, Buffer.concat([encodeField(501, WIRE_TYPE.VARINT, 2), encodeField(12, WIRE_TYPE.LEN, mp)])),
+        encodeField(501, WIRE_TYPE.VARINT, 4),
+        encodeField(502, WIRE_TYPE.VARINT, 12),
+        encodeField(503, WIRE_TYPE.VARINT, 1),
+      ])),
+    ]));
+  };
+  const nodeRef = id => Buffer.concat([
+    encodeField(2, WIRE_TYPE.VARINT, 1),
+    encodeField(3, WIRE_TYPE.VARINT, 8),
+    encodeField(4, WIRE_TYPE.VARINT, id),
+  ]);
+  const nameData = text => encodeField(505, WIRE_TYPE.LEN, Buffer.concat([
+    encodeField(12, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.LEN, text)),
+    encodeField(501, WIRE_TYPE.VARINT, 2),
+    encodeField(502, WIRE_TYPE.VARINT, 15),
+  ]));
+  const initData = (id, isServer) => encodeField(505, WIRE_TYPE.LEN, Buffer.concat([
+    encodeField(14, WIRE_TYPE.LEN, isServer
+      ? Buffer.concat([encodeField(15, WIRE_TYPE.LEN, ''), encodeField(501, WIRE_TYPE.VARINT, 5)])
+      : Buffer.concat([encodeField(17, WIRE_TYPE.LEN, Buffer.alloc(0)), encodeField(501, WIRE_TYPE.VARINT, 7)])),
+    encodeField(501, WIRE_TYPE.VARINT, 4),
+    encodeField(502, WIRE_TYPE.VARINT, isServer ? 23 : 86),
+    encodeField(503, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(14, WIRE_TYPE.LEN, isServer
+        ? Buffer.concat([encodeField(15, WIRE_TYPE.LEN, ''), encodeField(501, WIRE_TYPE.VARINT, 5)])
+        : Buffer.concat([encodeField(17, WIRE_TYPE.LEN, Buffer.alloc(0)), encodeField(501, WIRE_TYPE.VARINT, 7)])),
+      encodeField(501, WIRE_TYPE.VARINT, 5),
+      encodeField(502, WIRE_TYPE.VARINT, isServer ? 23 : 86),
+      encodeField(503, WIRE_TYPE.VARINT, 1),
+      encodeField(504, WIRE_TYPE.LEN, nodeRef(id)),
+    ])),
+  ]));
+  const genericData = (id, scriptIds = []) => {
+    const mountEntries = scriptIds.map(sid =>
+      encodeField(502, WIRE_TYPE.LEN, encodeField(1, WIRE_TYPE.LEN, encodeField(1, WIRE_TYPE.VARINT, sid)))
+    );
+    const f74 = Buffer.concat([encodeField(501, WIRE_TYPE.VARINT, scriptIds.length ? 1 : 0), ...mountEntries]);
+    return encodeField(505, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(73, WIRE_TYPE.LEN, ''),
+      encodeField(501, WIRE_TYPE.VARINT, 63),
+      encodeField(502, WIRE_TYPE.VARINT, 83),
+      encodeField(503, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(74, WIRE_TYPE.LEN, f74),
+        encodeField(501, WIRE_TYPE.VARINT, 65),
+        encodeField(502, WIRE_TYPE.VARINT, 83),
+        encodeField(503, WIRE_TYPE.VARINT, 1),
+        encodeField(504, WIRE_TYPE.LEN, nodeRef(id)),
+      ])),
+    ]));
+  };
+  const infoGuid = id => encodeField(502, WIRE_TYPE.LEN, Buffer.concat([
+    encodeField(11, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.VARINT, id)),
+    encodeField(501, WIRE_TYPE.VARINT, 1),
+    encodeField(502, WIRE_TYPE.VARINT, 5),
+  ]));
+  const infoIndex = idx => encodeField(502, WIRE_TYPE.LEN, Buffer.concat([
+    encodeField(12, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.VARINT, idx)),
+    encodeField(501, WIRE_TYPE.VARINT, 2),
+    encodeField(502, WIRE_TYPE.VARINT, 6),
+  ]));
+  const infoRelated = () => encodeField(502, WIRE_TYPE.LEN, Buffer.concat([
+    encodeField(14, WIRE_TYPE.LEN, Buffer.alloc(0)),
+    encodeField(501, WIRE_TYPE.VARINT, 4),
+    encodeField(502, WIRE_TYPE.VARINT, 4),
+  ]));
+
+  // Builtin layout 1073741825 (默认布局) -> children [1073741826 (小地图), 1073741845 (客户端控件容器)]
+  const defaultLayout = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, 1073741825),
+    infoGuid(1073741825),
+    encodeField(503, WIRE_TYPE.LEN, encodePackedVarints([1073741826, 1073741845])),
+    nameData('默认布局'),
+    encodeField(505, WIRE_TYPE.LEN, encodeField(503, WIRE_TYPE.LEN, encodeField(502, WIRE_TYPE.VARINT, 11))),
+  ]);
+  const minimapHud = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, 1073741826),
+    infoGuid(1073741826),
+    encodeField(504, WIRE_TYPE.VARINT, 1073741825),
+    nameData('小地图'),
+    encodeField(505, WIRE_TYPE.LEN, encodeField(503, WIRE_TYPE.LEN, encodeField(502, WIRE_TYPE.VARINT, 11))),
+  ]);
+  // Server container 1073741845 -> rootChildRef 1073741846
+  const serverContainer = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, 1073741845),
+    infoGuid(1073741845),
+    encodeField(504, WIRE_TYPE.VARINT, 1073741825),
+    nameData('主界面容器'),
+    initData(1073741845, true),
+    multiPlatformTransform(24, 1280, 720),
+    encodeField(505, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(72, WIRE_TYPE.LEN, ''),
+      encodeField(501, WIRE_TYPE.VARINT, 62),
+      encodeField(502, WIRE_TYPE.VARINT, 82),
+      encodeField(503, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(73, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.VARINT, 1073741846)),
+        encodeField(501, WIRE_TYPE.VARINT, 64),
+        encodeField(502, WIRE_TYPE.VARINT, 82),
+        encodeField(503, WIRE_TYPE.VARINT, 1),
+        encodeField(504, WIRE_TYPE.LEN, nodeRef(1073741845)),
+      ])),
+    ])),
+  ]);
+  // Client root container 1073741846 (mounted script 1073741900, child 1073741847 button, plus an unknown custom component 99/999)
+  const customUnknownComp = encodeField(505, WIRE_TYPE.LEN, Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, 99),
+    encodeField(502, WIRE_TYPE.VARINT, 999),
+    encodeField(77, WIRE_TYPE.LEN, Buffer.from('PRESERVE_ME')),
+  ]));
+  const clientRoot = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, 1073741846),
+    infoGuid(1073741846),
+    encodeField(503, WIRE_TYPE.LEN, encodePackedVarints([1073741847])),
+    nameData('客户端主面板'),
+    initData(1073741846, false),
+    multiPlatformTransform(25, 1280, 720),
+    genericData(1073741846, [1073741900]),
+    encodeField(505, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(78, WIRE_TYPE.LEN, ''),
+      encodeField(501, WIRE_TYPE.VARINT, 68),
+      encodeField(502, WIRE_TYPE.VARINT, 91),
+      encodeField(503, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(79, WIRE_TYPE.LEN, encodeField(504, WIRE_TYPE.VARINT, 1)),
+        encodeField(501, WIRE_TYPE.VARINT, 70),
+        encodeField(502, WIRE_TYPE.VARINT, 91),
+        encodeField(503, WIRE_TYPE.VARINT, 1),
+        encodeField(504, WIRE_TYPE.LEN, nodeRef(1073741846)),
+      ])),
+    ])),
+    customUnknownComp,
+  ]);
+  // Button child 1073741847 -> state child 1073741848 (textbox)
+  const btnWidget = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, 1073741847),
+    infoGuid(1073741847),
+    encodeField(503, WIRE_TYPE.LEN, encodePackedVarints([1073741848])),
+    encodeField(504, WIRE_TYPE.VARINT, 1073741846),
+    nameData('开始按钮'),
+    initData(1073741847, false),
+    multiPlatformTransform(28, 220, 64, 0, -40),
+    genericData(1073741847, []),
+    encodeField(505, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(80, WIRE_TYPE.LEN, ''),
+      encodeField(501, WIRE_TYPE.VARINT, 70),
+      encodeField(502, WIRE_TYPE.VARINT, 93),
+      encodeField(503, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(81, WIRE_TYPE.LEN, Buffer.concat([
+          encodeField(501, WIRE_TYPE.VARINT, 1073741848),
+          encodeField(505, WIRE_TYPE.VARINT, 1),
+          encodeField(507, WIRE_TYPE.VARINT, 1),
+        ])),
+        encodeField(501, WIRE_TYPE.VARINT, 72),
+        encodeField(502, WIRE_TYPE.VARINT, 93),
+        encodeField(503, WIRE_TYPE.VARINT, 1),
+        encodeField(504, WIRE_TYPE.LEN, nodeRef(1073741847)),
+      ])),
+    ])),
+  ]);
+  const btnLabel = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, 1073741848),
+    infoGuid(1073741848),
+    encodeField(504, WIRE_TYPE.VARINT, 1073741847),
+    nameData('按钮文字'),
+    initData(1073741848, false),
+    multiPlatformTransform(31, 200, 48),
+    genericData(1073741848, []),
+    encodeField(505, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(74, WIRE_TYPE.LEN, ''),
+      encodeField(501, WIRE_TYPE.VARINT, 64),
+      encodeField(502, WIRE_TYPE.VARINT, 84),
+      encodeField(503, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(75, WIRE_TYPE.LEN, Buffer.concat([
+          encodeField(504, WIRE_TYPE.VARINT, 0xffffffff),
+          encodeField(510, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.LEN, '开始游戏')),
+          encodeField(512, WIRE_TYPE.VARINT, 28),
+        ])),
+        encodeField(501, WIRE_TYPE.VARINT, 66),
+        encodeField(502, WIRE_TYPE.VARINT, 84),
+        encodeField(503, WIRE_TYPE.VARINT, 1),
+        encodeField(504, WIRE_TYPE.LEN, nodeRef(1073741848)),
+      ])),
+    ])),
+  ]);
+  // Independent Client Template 1: 1073741850 (商店卡片模板)
+  const tplCard = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, 1073741850),
+    infoGuid(1073741850),
+    infoIndex(1),
+    infoRelated(),
+    nameData('商店卡片模板'),
+    initData(1073741850, false),
+    multiPlatformTransform(25, 180, 240),
+    genericData(1073741850, []),
+    encodeField(505, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(78, WIRE_TYPE.LEN, ''),
+      encodeField(501, WIRE_TYPE.VARINT, 68),
+      encodeField(502, WIRE_TYPE.VARINT, 91),
+      encodeField(503, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(79, WIRE_TYPE.LEN, Buffer.alloc(0)),
+        encodeField(501, WIRE_TYPE.VARINT, 70),
+        encodeField(502, WIRE_TYPE.VARINT, 91),
+        encodeField(503, WIRE_TYPE.VARINT, 1),
+        encodeField(504, WIRE_TYPE.LEN, nodeRef(1073741850)),
+      ])),
+    ])),
+  ]);
+  // Independent Client Template 2: 1073741851 (血条模板 - stays untouched when only 商店卡片模板 is edited)
+  const tplHpBar = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, 1073741851),
+    infoGuid(1073741851),
+    infoIndex(2),
+    infoRelated(),
+    nameData('血条模板'),
+    initData(1073741851, false),
+    multiPlatformTransform(23, 160, 24),
+    genericData(1073741851, []),
+    encodeField(505, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(83, WIRE_TYPE.LEN, ''),
+      encodeField(501, WIRE_TYPE.VARINT, 73),
+      encodeField(502, WIRE_TYPE.VARINT, 96),
+      encodeField(503, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(84, WIRE_TYPE.LEN, Buffer.concat([
+          encodeField(502, WIRE_TYPE.VARINT, 0xffff3344),
+          encodeField(503, WIRE_TYPE.VARINT, 100001),
+        ])),
+        encodeField(501, WIRE_TYPE.VARINT, 75),
+        encodeField(502, WIRE_TYPE.VARINT, 96),
+        encodeField(503, WIRE_TYPE.VARINT, 1),
+        encodeField(504, WIRE_TYPE.LEN, nodeRef(1073741851)),
+      ])),
+    ])),
+  ]);
+
+  const f9 = Buffer.concat([
+    encodeField(501, WIRE_TYPE.LEN, encodePackedVarints([1073741825, 1073741846, 1073741850, 1073741851])),
+    encodeField(502, WIRE_TYPE.LEN, defaultLayout),
+    encodeField(502, WIRE_TYPE.LEN, minimapHud),
+    encodeField(502, WIRE_TYPE.LEN, serverContainer),
+    encodeField(502, WIRE_TYPE.LEN, clientRoot),
+    encodeField(502, WIRE_TYPE.LEN, btnWidget),
+    encodeField(502, WIRE_TYPE.LEN, btnLabel),
+    encodeField(502, WIRE_TYPE.LEN, tplCard),
+    encodeField(502, WIRE_TYPE.LEN, tplHpBar),
+    encodeField(503, WIRE_TYPE.VARINT, 1),
+  ]);
+
+  const f50 = Buffer.concat([
+    encodeField(1, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(1, WIRE_TYPE.VARINT, 1073741900),
+      encodeField(2, WIRE_TYPE.LEN, 'ui_main'),
+      encodeField(3, WIRE_TYPE.LEN, 'src/ui_main.lua'),
+      encodeField(5, WIRE_TYPE.LEN, 'return { ready = true }\n'),
+    ])),
+    encodeField(2, WIRE_TYPE.VARINT, 1),
+  ]);
+
+  const body = Buffer.concat([
+    encodeField(1, WIRE_TYPE.VARINT, 1073741999),
+    encodeField(2, WIRE_TYPE.LEN, '双向UI测试关'),
+    encodeField(4, WIRE_TYPE.LEN, Buffer.from([0xde, 0xad, 0xbe, 0xef])),
+    encodeField(7, WIRE_TYPE.LEN, Buffer.from([0x10, 0x20, 0x30, 0x40])),
+    encodeField(9, WIRE_TYPE.LEN, f9),
+    encodeField(10, WIRE_TYPE.LEN, Buffer.from([0xaa, 0xbb])),
+    encodeField(50, WIRE_TYPE.LEN, f50),
+  ]);
+
+  return wrapContainer(body, { kind: CONTAINER_KIND.GIL });
+}
+
+test('9. catalogGilUiUnits, extractGilUiBundle (.gia + .save.json + bridge + lua), and injectGiaIntoGil (add + replace + mountUnder)', () => {
+  const richGilBuf = buildRichClientUiGil();
+  const catalog = catalogGilUiUnits(richGilBuf);
+  assert.equal(catalog.defaultLayoutId, 1073741825);
+  assert.equal(catalog.summary.builtinLayoutCount, 1);
+  assert.equal(catalog.summary.serverContainerCount, 1);
+  assert.equal(catalog.summary.clientTemplateCount, 2);
+  assert.equal(catalog.serverContainers[0].clientRootId, 1073741846);
+  assert.equal(catalog.serverContainers[0].widgetCount, 4);
+  assert.deepEqual(catalog.serverContainers[0].mountedScriptIds, [1073741900]);
+
+  const tmp = mkdtempSync(join(tmpdir(), 'qxqy-ui-bridge-test-'));
+  try {
+    const srcGilPath = join(tmp, 'rich.gil');
+    writeFileSync(srcGilPath, richGilBuf);
+
+    // 9a. Default extractGilUiBundle writes .gia + .save.json + gil-ui-bridge.json + lua/
+    const outDir = join(tmp, 'extracted');
+    const bundle = extractGilUiBundle(srcGilPath, outDir, {
+      names: ['主界面容器', '商店卡片模板'],
+    });
+    assert.ok(existsSync(bundle.giaPath), 'must write .gia by default');
+    assert.ok(existsSync(bundle.savePath), 'must write .save.json by default');
+    assert.ok(existsSync(bundle.bridgePath), 'must write gil-ui-bridge.json by default');
+    assert.equal(bundle.luaFiles.length, 1);
+    assert.ok(existsSync(bundle.luaFiles[0].outputPath));
+
+    const saveObj = JSON.parse(readFileSync(bundle.savePath, 'utf8'));
+    assert.equal(saveObj.format, 'qxqy-simulator-save');
+    assert.equal(saveObj.version, 4);
+    assert.equal(saveObj.assets.server.root.kind, 'server-container');
+    assert.equal(saveObj.assets.server.root.children[0].name, '客户端主面板');
+    const btnNode = saveObj.assets.server.root.children[0].children[0];
+    assert.equal(btnNode.kind, 'button');
+    assert.equal(btnNode.transformByPlatform.KEYBOARD.size.x, 220);
+    assert.equal(btnNode.transformByPlatform.KEYBOARD.size.y, 64);
+    assert.equal(btnNode.transformByPlatform.KEYBOARD.offset.y, -40);
+    assert.ok(btnNode.defaultChildId, 'button defaultChildId must map to child Authoring id');
+    assert.equal(btnNode.children[0].kind, 'textbox');
+    assert.equal(btnNode.children[0].text, '开始游戏');
+    assert.equal(saveObj.assets.client.root.children.length, 1);
+    assert.equal(saveObj.assets.client.root.children[0].name, '商店卡片模板');
+    assert.equal(saveObj.assets.scripts.length, 1);
+    assert.equal(saveObj.assets.scripts[0].guid, 1073741900);
+
+    // 9b. Inject extracted single-function UI into a blank target .gil (mode=add, collision remap!)
+    const targetBlankLayout = Buffer.concat([
+      encodeField(501, WIRE_TYPE.VARINT, 1073741825),
+      encodeField(502, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(11, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.VARINT, 1073741825)),
+        encodeField(501, WIRE_TYPE.VARINT, 1),
+        encodeField(502, WIRE_TYPE.VARINT, 5),
+      ])),
+      encodeField(505, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(12, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.LEN, '默认布局')),
+        encodeField(501, WIRE_TYPE.VARINT, 2),
+        encodeField(502, WIRE_TYPE.VARINT, 15),
+      ])),
+      encodeField(505, WIRE_TYPE.LEN, encodeField(503, WIRE_TYPE.LEN, encodeField(502, WIRE_TYPE.VARINT, 11))),
+    ]);
+    const targetBlankGil = wrapContainer(
+      Buffer.concat([
+        encodeField(1, WIRE_TYPE.VARINT, 1073741920),
+        encodeField(2, WIRE_TYPE.LEN, '空白目标关'),
+        encodeField(4, WIRE_TYPE.LEN, Buffer.from([1, 2, 3, 4])),
+        encodeField(7, WIRE_TYPE.LEN, Buffer.from([5, 6, 7, 8])),
+        encodeField(9, WIRE_TYPE.LEN, Buffer.concat([
+          encodeField(501, WIRE_TYPE.LEN, encodePackedVarints([1073741825])),
+          encodeField(502, WIRE_TYPE.LEN, targetBlankLayout),
+          encodeField(503, WIRE_TYPE.VARINT, 1),
+        ])),
+      ]),
+      { kind: CONTAINER_KIND.GIL }
+    );
+    const giaBuf = readFileSync(bundle.giaPath);
+    const addRes = injectGiaIntoGil(targetBlankGil, giaBuf, { mode: 'add', strictMounts: true });
+    assert.equal(addRes.verification.ok, true);
+    assert.equal(addRes.report.addedWidgetIds.length, 5);
+    assert.ok(addRes.verification.untouchedTopFieldCount >= 3);
+    // Verify button 4-state reference & mount integrity in target .gil
+    const parsedTargetAfter = parseGil(addRes.buffer);
+    assert.ok(parsedTargetAfter.ui.widgets.some(w => w.name === '商店卡片模板'));
+    assert.ok(parsedTargetAfter.ui.widgets.some(w => w.name === '开始按钮'));
+    assert.ok(parsedTargetAfter.ui.mounts.some(m => m.scriptRelPath === 'src/ui_main.lua'));
+
+    // 9c. In-place replace back into richGilBuf using bridgeManifest, verifying untouched 血条模板 & 3D fields stay byte-identical
+    //     and unknown custom f505 component (99/999 PRESERVE_ME) is preserved even if missing from incoming GIA!
+    const bridgeManifest = JSON.parse(readFileSync(bundle.bridgePath, 'utf8'));
+    const repRes = injectGiaIntoGil(richGilBuf, giaBuf, {
+      mode: 'replace',
+      bridgeManifest,
+      preserveUnknownComponents: true,
+      strictMounts: true,
+    });
+    assert.equal(repRes.verification.ok, true);
+    assert.equal(repRes.report.replacedWidgetIds.length, 5);
+    assert.equal(repRes.report.addedWidgetIds.length, 0);
+    assert.equal(Object.keys(repRes.report.widgetGuidRemap).length, 0);
+    assert.ok(repRes.buffer.includes(Buffer.from('PRESERVE_ME')), 'unknown f505 component must be preserved');
+
+    // 9d. mountUnderWidgetId: mount 商店卡片模板 directly under existing widget 1073741846
+    const tplOnly = buildGiaFromGilUnits(richGilBuf, { names: ['商店卡片模板'], includeScripts: false });
+    const mountRes = injectGiaIntoGil(richGilBuf, tplOnly.giaBuffer, {
+      mode: 'add',
+      mountUnderWidgetId: 1073741846,
+      strictMounts: true,
+    });
+    assert.equal(mountRes.verification.ok, true);
+    const parsedMount = parseGil(mountRes.buffer);
+    const mountedCopies = parsedMount.ui.widgets.filter(w => w.name === '商店卡片模板' && w.parentId === 1073741846);
+    assert.equal(mountedCopies.length, 1);
+
+    // 9e. File-level default refuses overwrite & writes new <stem>.patched.gil by default
+    assert.throws(
+      () => injectGiaFileIntoGil(srcGilPath, bundle.giaPath, srcGilPath),
+      /Refusing to overwrite/
+    );
+    const fileRes = injectGiaFileIntoGil(srcGilPath, bundle.giaPath, null, {
+      mode: 'replace',
+      bridgeManifest,
+    });
+    assert.ok(fileRes.outputGilPath.endsWith('rich.patched.gil'));
+    assert.ok(existsSync(fileRes.outputGilPath));
+
+    // 9f. CLI catalog-ui / extract-ui / inject-ui end-to-end
+    const cliPath = join(repoRoot, 'lib', 'gil-parser', 'cli.mjs');
+    const cliCat = JSON.parse(
+      execFileSync(process.execPath, [cliPath, 'catalog-ui', srcGilPath, '--json'], { encoding: 'utf8' })
+    );
+    assert.equal(cliCat.summary.serverContainerCount, 1);
+    assert.equal(cliCat.summary.clientTemplateCount, 2);
+
+    const cliOutDir = join(tmp, 'cli-ext');
+    const cliExt = JSON.parse(
+      execFileSync(
+        process.execPath,
+        [cliPath, 'extract-ui', srcGilPath, '--name', '血条模板', '--out', cliOutDir],
+        { encoding: 'utf8' }
+      )
+    );
+    assert.ok(existsSync(cliExt.giaPath));
+    assert.ok(existsSync(cliExt.savePath));
+    assert.ok(existsSync(cliExt.bridgePath));
+
+    const cliPatchedGil = join(tmp, 'cli-injected.gil');
+    const cliInj = JSON.parse(
+      execFileSync(
+        process.execPath,
+        [cliPath, 'inject-ui', srcGilPath, '--gia', cliExt.giaPath, '--bridge', cliExt.bridgePath, '--out', cliPatchedGil],
+        { encoding: 'utf8' }
+      )
+    );
+    assert.equal(cliInj.ok, true);
+    assert.ok(existsSync(cliPatchedGil));
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
