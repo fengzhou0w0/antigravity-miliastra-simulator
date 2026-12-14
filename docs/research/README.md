@@ -51,7 +51,7 @@ flowchart TD
 | [05-knowledge-and-migration-guide.md](./05-knowledge-and-migration-guide.md) | **Phase 3（推荐首读）** | **面向开发者的知识精解总报告**：带 6 张课程高清放大图、流程图与八大功能 1:1 映射矩阵，10 分钟读懂全貌 |
 | [01-ppt-knowledge-analysis.md](./01-ppt-knowledge-analysis.md) | Phase 1 · Agent 1 | 38 页课件逐页锚点索引、DSH 插件/预设界面细节、GIA 六步交付闭环、`list_client_documents` 11 篇官方文档对齐与双端信号节点图拆解 |
 | [02-dsh-upstream-reverse-engineering.md](./02-dsh-upstream-reverse-engineering.md) | Phase 1 · Agent 2 | `duduk233` 6 大仓库与 4 个 npm 包源码级逆向：`dsh-plugin` Cordis 装配、`beyond-simulator-mcp` 12 工具、`beyond-simulator-web` 双路由与 WebMCP、`control-guid-sync` 与 `script-sync` 五道安全门禁，以及 DSH 的 8 层系统级封装 |
-| [03-antigravity-native-mapping.md](./03-antigravity-native-mapping.md) | Phase 1 · Agent 3 | Antigravity 2.0 Plugin / Sidecar / MCP App / Hooks / Generative UI / Orchestrator 与本机 `miliastra-toolbox` + `gir-to-gil` 协同映射深度审计 |
+| [03-antigravity-native-mapping.md](./03-antigravity-native-mapping.md) | Phase 1 · Agent 3 | Antigravity 2.0 Plugin / Sidecar / MCP App / Hooks / Generative UI / Orchestrator 与 `miliastra-toolbox` 及 `.gil`/`.gia`/`.gir` 格式边界协同映射深度审计 |
 | [04-final-architecture-blueprint.md](./04-final-architecture-blueprint.md) | Phase 2 · 首席架构师 | 四大底层隐患的交叉核验修正过程与 1,603 行完整可执行蓝图定稿 |
 | [scripts/consolidate_ppt.py](./scripts/consolidate_ppt.py) | Phase 0 工具 | 将浏览器子代理提取的 38 页 JSON / 备注 / 来源 / 截图索引整理为结构化 Markdown 语料的原始脚本 |
 | [scripts/orchestrate_research.py](./scripts/orchestrate_research.py) | Phase 1–2 编排脚本 | 本次研究实际运行的 Antigravity `run_workflow`（Orchestrator）两阶段四智能体编排源码 |

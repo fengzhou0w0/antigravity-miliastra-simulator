@@ -44,6 +44,11 @@ It is an independent Antigravity 2.0 native adapter and workflow integration bui
 - **Online Tool**: https://qx-img.070077.xyz
 - **How Used Here**: Referenced in workflow documentation and automated via Antigravity's browser subagent for 2D primitive fitting and classic/over-limit `.gia` conversion. No source code is copied here.
 
+### `UGC-File-Generate-Utils`
+- **Author / Maintainer**: `luern0313`
+- **Repository**: https://github.com/luern0313/UGC-File-Generate-Utils (`Apache-2.0`)
+- **How Used Here**: Referenced for the 24-byte Miliastra Wonderland `.gia`/`.gil` binary container header/footer framing (`[size-4, 1, 0x0326, kind, body_len]` + `00 00 06 79` footer) and raw Protobuf inspection UX when designing the standalone zero-dependency Node.js module `lib/gil-parser/`. No source code is copied verbatim.
+
 ### Course Presentation Reference & Study Screenshots
 - **Document**: 《千星奇域2D游戏AI工作流》 — https://ppt.070077.xyz/beyond-ai/index.html
 - **Archived Reference Screenshots**: The 6 educational screenshots under `docs/research/images/` (`dsh_plugins.png`, `dsh_preset.png`, `sim_lua_editor.png`, `sim_gia_export.png`, `sim_guid_sync.png`, `sandbox_signal_graph.png`) were extracted from the public course presentation above strictly for research traceability and architectural comparison; copyright in the original presentation graphics and Miliastra Sandbox screenshots remains with their respective authors and HoYoverse / miHoYo.
@@ -60,4 +65,5 @@ The following files were authored specifically for Antigravity 2.0 native integr
 - `scripts/sync-upstream-skills.mjs`, `scripts/install.ps1`, `scripts/install.sh`
 - `rules/AGENTS.md`
 - `skills/qxqy-game-studio/workflows/qxqy_studio_pipeline.py`
-- `tests/smoke.test.mjs`, `docs/architecture.md`, `docs/research/` (research reports & orchestration scripts), `README.md`, `CHANGELOG.md`
+- `lib/gil-parser/` (Standalone zero-dependency `.gil` / `.gia` binary container codec, lossless Protobuf wire parser & raw dumper, 7.2.0 `f9`/`f50` UI mount & Lua extractor, simulator bridge manifest builder, and CLI)
+- `tests/smoke.test.mjs`, `tests/gil-parser.test.mjs`, `docs/architecture.md`, `docs/research/` (research reports & orchestration scripts), `README.md`, `CHANGELOG.md`

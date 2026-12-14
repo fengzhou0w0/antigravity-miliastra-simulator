@@ -29,7 +29,7 @@ for f in plugin.json mcp_config.json hooks.json README.md LICENSE THIRD_PARTY_NO
   [ -f "$REPO_ROOT/$f" ] && cp "$REPO_ROOT/$f" "$TARGET_DIR/$f"
 done
 
-for d in assets bin sidecars rules skills; do
+for d in assets bin lib sidecars rules skills; do
   rm -rf "$TARGET_DIR/$d"
   cp -R "$REPO_ROOT/$d" "$TARGET_DIR/$d"
 done

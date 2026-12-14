@@ -21,6 +21,7 @@
 | **一键 GUID 账本回传** | MCP App 顶栏内置「一键推送 GUID 账本给 AI」按钮 | 无需复制提示词再粘贴回对话框，自动触发内联 `scripts[].source` + 磁盘 `.lua` 语义双同步 |
 | **原生 Orchestrator 编排** | `skills/qxqy-game-studio/workflows/qxqy_studio_pipeline.py` | 基于 `run_workflow` 驱动独立无历史上下文完成 1A 卡片两步盲审、Step 3/4 并行规格与 Step 6 真黑盒玩家盲测 |
 | **2D 美术自动化闭环** | 内置 `css-builder` / `svg-builder` / `asset-selector` 三大 Skill + `browser` 子代理 | 全自动驱动 `qx.070077.xyz`（WebMCP 拼图）与 `qx-img.070077.xyz`（16 核图元拟合 + 经典/超限 GIA 转换） |
+| **独立 `.gil`/`.gia` 解析模块** | `lib/gil-parser/`（零依赖 Node.js ESM 模块 + CLI `npm run gil-parse`） | 支持 `.gil`/`kind=2` 与 `.gia`/`kind=3` 容器校验、无损 Raw Protobuf 调试、`f50` Lua 源码提取及 `f9`/`f74` UI 脚本挂载对账清单导出 |
 
 ---
 
@@ -68,17 +69,34 @@ npm run install:unix
 
 ---
 
+## 独立 `.gil` / `.gia` 解析与无损补丁模块
+
+本项目内置了零依赖的独立解析与补丁模块 [lib/gil-parser/](./lib/gil-parser/README.md)（参考 [luern0313/UGC-File-Generate-Utils](https://github.com/luern0313/UGC-File-Generate-Utils) 的容器帧格式与 Raw Decode 约定，并针对 7.2.0 `.gil` 的 `f9` UI 树与 `f50` 客户端 Lua 结构提供高层解析、局部无损补丁与重打包校验），可脱离模拟器独立使用：
+
+```bash
+npm run gil-parse -- verify ./stage.gil
+npm run gil-parse -- inspect ./stage.gil
+npm run gil-parse -- extract-lua ./stage.gil --out ./extracted-lua
+npm run gil-parse -- patch ./stage.gil --from-lua-dir ./extracted-lua --out ./stage.patched.gil
+npm run gil-parse -- patch ./stage.gil --from-save ./game.save.json --out ./stage.patched.gil
+npm run gil-parse -- bridge-manifest ./stage.gil --out ./gil-manifest.json
+npm run gil-parse -- raw ./asset.gia
+```
+
+---
+
 ## 运行自动化冒烟测试
 
 ```bash
 npm test
 ```
 
-测试套件 [tests/smoke.test.mjs](./tests/smoke.test.mjs) 会端到端验证：
-1. 全部插件清单 JSON 与 GPL-3.0 协议合规性（零硬编码本地路径）；
+测试套件 [tests/smoke.test.mjs](./tests/smoke.test.mjs) 与 [tests/gil-parser.test.mjs](./tests/gil-parser.test.mjs) 会端到端验证：
+1. 全部插件清单 JSON 与 GPL-3.0 协议合规性（零硬编码本地路径、零私有本机技能引用残留）；
 2. 五大物理 Hook 硬门禁（含 `.qxqy-gates.json` 灵活松绑开关）；
 3. 真实 `beyond-simulator-mcp` 的多工作区动态路由、句柄命名空间隔离与 MCP App HTML 资源；
-4. 真实 `beyond-simulator-web` 的 Sidecar 回环同源反代、`frame-ancestors 'none'` 精准剥离与非回环 403 防护。
+4. 真实 `beyond-simulator-web` 的 Sidecar 回环同源反代、`frame-ancestors 'none'` 精准剥离与非回环 403 防护；
+5. 独立 `lib/gil-parser/` 的 `.gil`/`.gia` 容器校验、无损 Protobuf 编解码、UI 脚本挂载解析、Lua 提取与路径穿越防护，以及 `.gil` 客户端 Lua / UI 局部无损补丁、`.save.json` 桥接回写、重打包与字节级无损校验。
 
 ---
 
