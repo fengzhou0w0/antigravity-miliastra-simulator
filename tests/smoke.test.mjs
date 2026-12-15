@@ -16,6 +16,7 @@ import {
   parseGil,
   wrapContainer,
 } from '../lib/gil-parser/index.mjs';
+import { checkRuntimeCompatibility, satisfiesRange } from '../lib/runtime-lock.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
@@ -43,10 +44,24 @@ function httpGet(port, path, headers = {}) {
 }
 
 test('1. Plugin JSON manifests and SPDX/GPL-3.0 compliance files are valid', () => {
-  for (const rel of ['plugin.json', 'mcp_config.json', 'hooks.json', 'sidecars/web/sidecar.json', 'package.json']) {
+  for (const rel of ['plugin.json', 'mcp_config.json', 'hooks.json', 'sidecars/web/sidecar.json', 'package.json', 'RUNTIME_LOCK.json']) {
     const parsed = JSON.parse(readFileSync(join(repoRoot, rel), 'utf8'));
     assert.ok(parsed && typeof parsed === 'object', `${rel} must be valid JSON`);
   }
+  assert.equal(satisfiesRange('0.7.2', '>=0.7.0 <0.8.0'), true);
+  assert.equal(satisfiesRange('0.8.0', '>=0.7.0 <0.8.0'), false);
+  const compatExact = checkRuntimeCompatibility(repoRoot, {
+    installedVersions: { 'beyond-simulator-mcp': '0.7.2', 'beyond-simulator-web': '0.7.2' },
+  });
+  assert.equal(compatExact.ok, true);
+  assert.equal(compatExact.warnings.length, 0);
+  const compatMismatch = checkRuntimeCompatibility(repoRoot, {
+    installedVersions: { 'beyond-simulator-mcp': '0.9.0', 'beyond-simulator-web': null },
+  });
+  assert.equal(compatMismatch.ok, false);
+  assert.equal(compatMismatch.packages['beyond-simulator-mcp'].status, 'mismatch');
+  assert.equal(compatMismatch.packages['beyond-simulator-web'].status, 'missing');
+  assert.ok(compatMismatch.warnings.length >= 2);
   const plugin = JSON.parse(readFileSync(join(repoRoot, 'plugin.json'), 'utf8'));
   assert.equal(plugin.name, 'miliastra-simulator');
   assert.equal(plugin.suggestedPrompts.length, 3);
@@ -65,7 +80,9 @@ test('1. Plugin JSON manifests and SPDX/GPL-3.0 compliance files are valid', () 
     .filter(Boolean);
   for (const rel of trackedFiles) {
     if (rel.endsWith('.png') || rel.endsWith('.svg') || rel === 'tests/smoke.test.mjs') continue;
-    const text = readFileSync(join(repoRoot, rel), 'utf8');
+    const fullPath = join(repoRoot, rel);
+    if (!existsSync(fullPath)) continue;
+    const text = readFileSync(fullPath, 'utf8');
     assert.ok(!/gir[-_]to[-_]gil/i.test(text), `Private local gir-to-gil reference leaked in ${rel}`);
   }
 });
@@ -157,6 +174,22 @@ test('2. Hook engine enforces all 5 gates and respects .qxqy-gates.json override
     }, { PLUGIN_DATA: dataDir });
     assert.equal(blindPointerStep6.decision, 'allow');
 
+    // Gate D: Pending controlGuidChanges in gil-extracted/<name>/*.save.json must also be detected
+    mkdirSync(join(ws, 'gil-extracted', 'shop-ui'), { recursive: true });
+    writeFileSync(
+      join(ws, 'gil-extracted', 'shop-ui', 'shop-ui.save.json'),
+      JSON.stringify({ controlGuidChanges: [{ id: 'c-ext', oldGuid: 1073741850, newGuid: 1073741998 }] })
+    );
+    const gateDExtracted = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-1',
+      workspacePaths: [ws],
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'miliastra-simulator_miliastra-simulator', ToolName: 'qxqy_gil_inject_ui', Arguments: { targetGilPath: 'a.gil', handle: 'ws-1:project-1' } } },
+    }, { PLUGIN_DATA: dataDir });
+    assert.equal(gateDExtracted.decision, 'deny');
+    assert.match(gateDExtracted.reason, /gil-extracted\/shop-ui\/shop-ui\.save\.json/);
+    rmSync(join(ws, 'gil-extracted'), { recursive: true, force: true });
+
     // Gate D: Pending controlGuidChanges blocks script_sync apply
     writeFileSync(join(ws, 'demo.save.json'), JSON.stringify({ controlGuidChanges: [{ id: 'c1', oldGuid: 1073741850, newGuid: 1073741999 }] }));
     const gateD = runHook({
@@ -176,6 +209,56 @@ test('2. Hook engine enforces all 5 gates and respects .qxqy-gates.json override
       toolCall: { name: 'call_mcp_tool', args: { ServerName: 'miliastra-simulator_miliastra-simulator', ToolName: 'qxqy_gil_inject_ui', Arguments: { targetGilPath: 'a.gil', handle: 'ws-1:project-1' } } },
     }, { PLUGIN_DATA: dataDir });
     assert.equal(gateDGilBlock.decision, 'deny');
+
+    // Gate A auto-release: Stop unlocks blind session and cleans blind_sessions.json
+    runHook({
+      hookEventName: 'Stop',
+      conversationId: 'conv-blind',
+      workspacePaths: [ws],
+      terminationReason: 'NO_TOOL_CALL',
+      continuationActive: false,
+    }, { PLUGIN_DATA: dataDir });
+    assert.equal(existsSync(join(dataDir, 'blind_sessions.json')), false, 'blind_sessions.json must be removed when empty');
+    const afterStopRead = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-blind',
+      workspacePaths: [ws],
+      toolCall: { name: 'read_file', args: { Path: join(ws, 'main.lua') } },
+    }, { PLUGIN_DATA: dataDir });
+    assert.equal(afterStopRead.decision, 'allow');
+
+    // Gate A TTL expiration & CLI --clear-blind
+    runHook({
+      hookEventName: 'PreInvocation',
+      invocationNum: 0,
+      conversationId: 'conv-ttl',
+      workspacePaths: [ws],
+      lastUserInput: '[QXQY_BLIND_PLAYTEST_MODE]',
+    }, { PLUGIN_DATA: dataDir, QXQY_BLIND_TTL_MS: '1' });
+    // Force lockedAt/expiresAt in the past to deterministically test TTL prune
+    writeFileSync(
+      join(dataDir, 'blind_sessions.json'),
+      JSON.stringify({ 'conv-ttl': { workspace: ws, lockedAt: 1000, expiresAt: 1001 } })
+    );
+    const afterTtlRead = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-ttl',
+      workspacePaths: [ws],
+      toolCall: { name: 'read_file', args: { Path: join(ws, 'main.lua') } },
+    }, { PLUGIN_DATA: dataDir });
+    assert.equal(afterTtlRead.decision, 'allow');
+    assert.equal(existsSync(join(dataDir, 'blind_sessions.json')), false, 'expired blind session must be pruned');
+
+    // Fast-path: non-blind PreToolUse on read_file must not write workspaces.json
+    const freshDataDir = join(tmp, 'fresh-data');
+    const fastAllow = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-normal',
+      workspacePaths: [ws],
+      toolCall: { name: 'read_file', args: { Path: join(ws, 'main.lua') } },
+    }, { PLUGIN_DATA: freshDataDir });
+    assert.equal(fastAllow.decision, 'allow');
+    assert.equal(existsSync(join(freshDataDir, 'workspaces.json')), false, 'PreToolUse fast-path must not write workspaces.json');
 
     const gateDGilInspectAllow = runHook({
       hookEventName: 'PreToolUse',
@@ -283,6 +366,8 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.ok(resRead.contents[0].text.includes('gil-drawer'), 'MCP App must include visual .gil workbench drawer');
     assert.ok(resRead.contents[0].text.includes('app_gil_extract_and_open'), 'MCP App must wire one-click extract');
     assert.ok(resRead.contents[0].text.includes('app_gil_inject_current'), 'MCP App must wire one-click inject');
+    assert.ok(resRead.contents[0].text.includes('inject-diff-preview'), 'MCP App must include UI tree diff preview container');
+    assert.ok(resRead.contents[0].text.includes('btn-confirm-inject-write'), 'MCP App must require confirmation before writing');
 
     // Open project in wsA
     const openA = await rpc('tools/call', { name: 'qxqy_project_open', arguments: {} });
@@ -302,6 +387,8 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     const status = await rpc('tools/call', { name: 'qxqy_workspace_status', arguments: {} });
     assert.equal(status.structuredContent.pooledBackends.length, 2);
     assert.equal(status.structuredContent.activeHandles.length, 2);
+    assert.ok(status.structuredContent.runtimeCompatibility, 'qxqy_workspace_status must report runtimeCompatibility');
+    assert.equal(status.structuredContent.runtimeCompatibility.packages['beyond-simulator-mcp'].lockedVersion, '0.7.2');
 
     // End-to-end single-function UI draw (via upstream qxqy_studio_patch) -> direct qxqy_gil_inject_ui into a .gil -> new file!
     const minimalLayout = Buffer.concat([
@@ -404,6 +491,23 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
       arguments: { saveRelPath: extRes.structuredContent.saveRelPath },
     });
     assert.equal(wbCrossStage.structuredContent.placementIntent.kind, 'cross-stage-add');
+
+    // Verify dry-run UI tree diff preview via app_gil_inject_current before writing to disk
+    const diffOutPath = join(wsA, 'dryrun-never-written.gil');
+    const dryRunRes = await rpc('tools/call', {
+      name: 'app_gil_inject_current',
+      arguments: {
+        targetGilPath,
+        saveRelPath: extRes.structuredContent.saveRelPath,
+        outputGilPath: diffOutPath,
+        dryRun: true,
+      },
+    });
+    assert.ok(!dryRunRes.isError, `app_gil_inject_current dryRun failed: ${JSON.stringify(dryRunRes)}`);
+    assert.equal(dryRunRes.structuredContent.dryRun, true);
+    assert.equal(existsSync(diffOutPath), false, 'dryRun must not write output .gil to disk');
+    assert.ok(dryRunRes.structuredContent.uiDiff?.summary, 'dryRun must return structured uiDiff.summary');
+    assert.ok(dryRunRes.structuredContent.uiDiff.summary.addedCount >= 1, 'uiDiff must show added widgets');
 
     // Verify qxqy_gil_readonly_context MCP tool
     const readonlyRes = await rpc('tools/call', {

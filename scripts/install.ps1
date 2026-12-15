@@ -19,11 +19,17 @@ if ([int]($nodeVer.Split('.')[0]) -lt 22) {
 Write-Host "    Node.js v$nodeVer OK." -ForegroundColor Green
 
 if (-not $SkipNpmInstall) {
-    Write-Host "==> [2/5] Installing/updating global beyond-simulator-mcp & beyond-simulator-web..." -ForegroundColor Cyan
-    npm install -g beyond-simulator-mcp@latest beyond-simulator-web@latest
+    $runtimeSpecs = (node (Join-Path $RepoRoot "lib\runtime-lock.mjs") --specs).Trim()
+    if (-not $runtimeSpecs) {
+        throw "Failed to read pinned runtime versions from RUNTIME_LOCK.json."
+    }
+    Write-Host "==> [2/5] Installing pinned global runtime packages ($runtimeSpecs)..." -ForegroundColor Cyan
+    npm install -g $runtimeSpecs.Split(' ')
 } else {
     Write-Host "==> [2/5] Skipping global npm install (-SkipNpmInstall)." -ForegroundColor Yellow
 }
+Write-Host "    Checking runtime compatibility against RUNTIME_LOCK.json..." -ForegroundColor Cyan
+node (Join-Path $RepoRoot "lib\runtime-lock.mjs") --check
 
 if (-not $SkipUpstreamSync) {
     Write-Host "==> [3/5] Syncing upstream GPL-3.0 skills from duduk233..." -ForegroundColor Cyan
@@ -39,6 +45,7 @@ $TopFiles = @(
     "plugin.json",
     "mcp_config.json",
     "hooks.json",
+    "RUNTIME_LOCK.json",
     "README.md",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",

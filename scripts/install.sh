@@ -14,9 +14,17 @@ if [ "$NODE_MAJOR" -lt 22 ]; then
 fi
 
 if [ "${SKIP_NPM_INSTALL:-0}" != "1" ]; then
-  echo "==> [2/5] Installing/updating global beyond-simulator-mcp & beyond-simulator-web..."
-  npm install -g beyond-simulator-mcp@latest beyond-simulator-web@latest
+  RUNTIME_SPECS="$(node "$REPO_ROOT/lib/runtime-lock.mjs" --specs)"
+  if [ -z "$RUNTIME_SPECS" ]; then
+    echo "Error: failed to read pinned runtime versions from RUNTIME_LOCK.json." >&2
+    exit 1
+  fi
+  echo "==> [2/5] Installing pinned global runtime packages ($RUNTIME_SPECS)..."
+  # shellcheck disable=SC2086
+  npm install -g $RUNTIME_SPECS
 fi
+echo "    Checking runtime compatibility against RUNTIME_LOCK.json..."
+node "$REPO_ROOT/lib/runtime-lock.mjs" --check
 
 if [ "${SKIP_UPSTREAM_SYNC:-0}" != "1" ]; then
   echo "==> [3/5] Syncing upstream GPL-3.0 skills from duduk233..."
@@ -25,7 +33,7 @@ fi
 
 echo "==> [4/5] Deploying plugin bundle to $TARGET_DIR..."
 mkdir -p "$TARGET_DIR/scripts"
-for f in plugin.json mcp_config.json hooks.json README.md LICENSE THIRD_PARTY_NOTICES.md CHANGELOG.md; do
+for f in plugin.json mcp_config.json hooks.json RUNTIME_LOCK.json README.md LICENSE THIRD_PARTY_NOTICES.md CHANGELOG.md; do
   [ -f "$REPO_ROOT/$f" ] && cp "$REPO_ROOT/$f" "$TARGET_DIR/$f"
 done
 
