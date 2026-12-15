@@ -2,6 +2,23 @@
 
 All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliastra-simulator`) will be documented in this file.
 
+## [1.3.0] - 2026-12-15
+
+### Added
+- **In-Panel AI Realtime Chat Sidebar (`lib/gil-workbench/studio-app-html.mjs`, `lib/router/app-handlers.mjs`, `lib/router/tool-definitions.mjs`)**:
+  - Added a top-toolbar **💬 AI 对话** button that toggles a docked right-hand AI chat sidebar alongside the simulator iframe.
+  - Integrated Antigravity `ConversationService` (`ai_chat_status`, `ai_chat_send`, `ai_chat_reload_editor`) with automatic editor context attachment (active workspace, current `.save.json`, target `.gil`), model tier selection (`flash` / `pro`), quick action prompts, live tool-call progress badges, and automatic editor archive hot-reload as soon as the AI finishes a turn.
+- **Force Mouse Interaction on `.gil` Extraction (`lib/gil-parser/save-bridge.mjs`, `lib/gil-workbench/studio-app-html.mjs`, `lib/router/app-handlers.mjs`, `bin/mcp-workspace-router.mjs`)**:
+  - Added `forceShowCursor` (default `true`) setting `showCursor = true` on all extracted `container` nodes (including merged multi-server containers) so stages that rely on server node graphs to enable cursors remain mouse-interactive in the simulator.
+
+### Fixed
+- **Cold-Start `ECONNREFUSED` on First Open (`sidecars/web/main.mjs`)**:
+  - Fixed a startup race condition where concurrent first-open requests received the backend port before `/health` became ready, added free-port probing via `net.createServer`, and added automatic backend recovery + single-retry on `ECONNREFUSED` (plus a friendly auto-refresh fallback page).
+- **`.gil` Playtest Compatibility Crashes (`lib/gil-parser/save-bridge.mjs`)**:
+  - Normalized `GUID` / `GUIDList` custom variable types to upstream `Guid` / `GuidList` and filtered unsupported server variable types (e.g. `Faction`, `FactionList`, `StructList`) to fix `unsupported custom variable type: GUID`.
+  - Upgraded `applySimulatorLuaCompatShim` to a lexer-aware statement-level shim handling inline `if ... then ... end` and semicolon-separated `.imageType = ...` assignments without swallowing trailing statements (`OnStart: cannot set imageType, no such field`).
+  - Converted numeric `.horizontalAlignment = 0|1|2` and `.verticalAlignment = 0|1|2` assignments to `Enum.TextHorizontalAlignment.*` / `Enum.TextVerticalAlignment.*` with lossless write-back markers to fix `undefined at $.scene.changed[0].horizontalAlignment`.
+
 ## [1.2.0] - 2026-12-15
 
 ### Added

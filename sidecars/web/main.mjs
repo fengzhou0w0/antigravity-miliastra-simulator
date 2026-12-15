@@ -3,6 +3,7 @@
 // Antigravity Sidecar & Loopback Same-Origin CSP Proxy for beyond-simulator-web
 import { spawn, execFile } from 'node:child_process';
 import { createServer, request as httpRequest } from 'node:http';
+import { createServer as createNetServer } from 'node:net';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
@@ -163,19 +164,63 @@ function writeState(mutator) {
   }
 }
 
-function waitHealth(port, timeoutMs = 8000) {
+function isPortFree(port) {
+  return new Promise(resolveFree => {
+    const tester = createNetServer();
+    tester.once('error', () => resolveFree(false));
+    tester.once('listening', () => {
+      tester.close(() => resolveFree(true));
+    });
+    tester.listen(port, '127.0.0.1');
+  });
+}
+
+async function allocateFreePort() {
+  for (let i = 0; i < 64; i++) {
+    const candidate = nextBackendPort++;
+    if (await isPortFree(candidate)) return candidate;
+  }
+  return new Promise((resolvePort, rejectPort) => {
+    const srv = createNetServer();
+    srv.once('error', rejectPort);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : nextBackendPort++;
+      srv.close(() => resolvePort(port));
+    });
+  });
+}
+
+function waitHealth(port, timeoutMs = 15000, proc = null) {
   const deadline = Date.now() + timeoutMs;
   return new Promise(resolveOk => {
+    let settled = false;
+    const finish = ok => {
+      if (settled) return;
+      settled = true;
+      if (proc) proc.off('exit', onProcExit);
+      resolveOk(ok);
+    };
+    const onProcExit = () => finish(false);
+    if (proc) {
+      if (proc.exitCode !== null || proc.killed) {
+        finish(false);
+        return;
+      }
+      proc.once('exit', onProcExit);
+    }
     const probe = () => {
+      if (settled) return;
       const req = httpRequest({ host: '127.0.0.1', port, path: '/health', method: 'GET', timeout: 800 }, res => {
         res.resume();
-        if (res.statusCode === 200) resolveOk(true);
-        else if (Date.now() < deadline) setTimeout(probe, 150);
-        else resolveOk(false);
+        if (res.statusCode === 200) finish(true);
+        else if (Date.now() < deadline) setTimeout(probe, 120);
+        else finish(false);
       });
       req.on('error', () => {
-        if (Date.now() < deadline) setTimeout(probe, 150);
-        else resolveOk(false);
+        if (settled) return;
+        if (Date.now() < deadline) setTimeout(probe, 120);
+        else finish(false);
       });
       req.end();
     };
@@ -230,27 +275,60 @@ function killWebProc(proc) {
 
 async function ensureWebBackendForWorkspace(realWs) {
   const existing = webInstances.get(realWs);
-  if (existing) return existing.port;
+  if (existing) {
+    const alive = existing.proc && existing.proc.exitCode === null && !existing.proc.killed;
+    if (alive) {
+      if (!existing.ready && existing.readyPromise) {
+        const ok = await existing.readyPromise;
+        if (ok && webInstances.get(realWs) === existing) return existing.port;
+      } else if (existing.ready) {
+        return existing.port;
+      }
+    }
+    if (webInstances.get(realWs) === existing) {
+      webInstances.delete(realWs);
+    }
+  }
 
-  const port = nextBackendPort++;
-  const entry = resolveWebEntry();
-  const proc = spawn(
-    entry.command,
-    [...entry.prefixArgs, '--workspace', realWs, '--host', '127.0.0.1', '--port', String(port)],
-    { cwd: realWs, stdio: 'ignore', windowsHide: true, shell: Boolean(entry.shell) }
-  );
-  const record = { port, proc };
+  let resolveReady;
+  const readyPromise = new Promise(r => { resolveReady = r; });
+  const record = { port: 0, proc: null, ready: false, readyPromise };
   webInstances.set(realWs, record);
-  proc.on('exit', () => {
-    if (webInstances.get(realWs) === record) webInstances.delete(realWs);
-  });
 
-  writeState(s => {
-    s.webPorts = s.webPorts || {};
-    s.webPorts[realWs] = port;
-  });
-  await waitHealth(port);
-  return port;
+  try {
+    const port = await allocateFreePort();
+    record.port = port;
+    const entry = resolveWebEntry();
+    const proc = spawn(
+      entry.command,
+      [...entry.prefixArgs, '--workspace', realWs, '--host', '127.0.0.1', '--port', String(port)],
+      { cwd: realWs, stdio: 'ignore', windowsHide: true, shell: Boolean(entry.shell) }
+    );
+    record.proc = proc;
+    proc.on('exit', () => {
+      if (webInstances.get(realWs) === record) webInstances.delete(realWs);
+    });
+
+    const healthy = await waitHealth(port, 15000, proc);
+    if (!healthy) {
+      if (webInstances.get(realWs) === record) webInstances.delete(realWs);
+      await killWebProc(proc);
+      resolveReady(false);
+      throw new Error(`beyond-simulator-web 启动超时或退出（port ${port}）`);
+    }
+
+    record.ready = true;
+    writeState(s => {
+      s.webPorts = s.webPorts || {};
+      s.webPorts[realWs] = port;
+    });
+    resolveReady(true);
+    return port;
+  } catch (err) {
+    if (webInstances.get(realWs) === record) webInstances.delete(realWs);
+    resolveReady(false);
+    throw err;
+  }
 }
 
 async function ensureWebBackendForActiveWorkspace() {
@@ -387,12 +465,14 @@ function createProxyServer() {
       return;
     }
 
-    try {
-      const targetPort = await ensureWebBackendForActiveWorkspace();
+    const isEditorHtmlReq = req.method === 'GET' && (reqPath === '/editor' || reqPath === '/editor/' || reqPath === '/editor/index.html');
+    const isPlayHtmlReq = req.method === 'GET' && (reqPath === '/editor/play' || reqPath === '/editor/play/');
+    const shouldInjectHtml = isEditorHtmlReq || isPlayHtmlReq;
+
+    const forwardOnce = async (retried) => {
+      const activeWs = resolveActiveInstanceWorkspace();
+      const targetPort = await ensureWebBackendForWorkspace(activeWs);
       const targetHost = `127.0.0.1:${targetPort}`;
-      const isEditorHtmlReq = req.method === 'GET' && (reqPath === '/editor' || reqPath === '/editor/' || reqPath === '/editor/index.html');
-      const isPlayHtmlReq = req.method === 'GET' && (reqPath === '/editor/play' || reqPath === '/editor/play/');
-      const shouldInjectHtml = isEditorHtmlReq || isPlayHtmlReq;
       const outHeaders = { ...req.headers, host: targetHost };
       if (shouldInjectHtml) outHeaders['accept-encoding'] = 'identity';
       if (outHeaders.origin) outHeaders.origin = `http://${targetHost}`;
@@ -445,14 +525,37 @@ function createProxyServer() {
           upstreamRes.pipe(res);
         }
       );
-      upstreamReq.on('error', err => {
+      upstreamReq.on('error', async err => {
+        if (!retried && (req.method === 'GET' || req.method === 'HEAD') && !res.headersSent) {
+          const dead = webInstances.get(activeWs);
+          if (dead && dead.port === targetPort) {
+            webInstances.delete(activeWs);
+            try { await killWebProc(dead.proc); } catch {}
+          }
+          try {
+            await forwardOnce(true);
+            return;
+          } catch {}
+        }
+        if (res.headersSent) return;
+        if (shouldInjectHtml) {
+          res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+          res.end(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="refresh" content="2"><title>千星模拟器启动中</title><style>body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#09090b;color:#e4e4e7;font:13px/1.6 system-ui,sans-serif}.box{max-width:460px;padding:18px 22px;border-radius:10px;background:#18181b;border:1px solid #3f3f46;text-align:center}code{color:#a5b4fc}</style></head><body><div class="box"><div style="font-size:15px;font-weight:600;margin-bottom:6px;">千星模拟器正在启动...</div><div style="opacity:.8;">页面将在 2 秒后自动重试连接。若持续失败请确认已安装 <code>npm i -g beyond-simulator-web</code>。</div><div style="margin-top:8px;font-size:11px;opacity:.55;">${String(err.message || err).replace(/[<>&]/g, '')}</div></div></body></html>`);
+          return;
+        }
         res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
         res.end(`beyond-simulator-web 正在启动或未安装（请运行 npm i -g beyond-simulator-web）：${err.message}`);
       });
       req.pipe(upstreamReq);
+    };
+
+    try {
+      await forwardOnce(false);
     } catch (err) {
-      res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
-      res.end(String(err?.message || err));
+      if (!res.headersSent) {
+        res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end(String(err?.message || err));
+      }
     }
   });
 }
