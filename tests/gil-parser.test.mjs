@@ -16,6 +16,7 @@ import {
   auditLuaAgainstReadonlyContext,
   buildGiaFromGilUnits,
   buildGuidRemapLedger,
+  buildServerLogicFromGilContext,
   buildSimulatorBridgeManifest,
   calibrateLuaSourceGuids,
   catalogGilUiUnits,
@@ -26,6 +27,7 @@ import {
   extractGilLuaFiles,
   extractGilReadonlyContext,
   extractGilUiBundle,
+  extractLuaRequireTargets,
   formatRawProtobuf,
   formatReadonlyContextLuaTemplate,
   injectGiaFileIntoGil,
@@ -40,6 +42,7 @@ import {
   parseRawF9,
   patchGil,
   patchGilFile,
+  resolveScriptRequireClosure,
   resolveUnitDependencyClosure,
   unwrapContainer,
   verifyInjectedGil,
@@ -1598,4 +1601,177 @@ test('13. Static Lua audit catches misspelled serverGet/serverSend names against
   const badSig2 = report.issues.find(i => i.name === 'SIG_BUY_ITME');
   assert.ok(badSig2);
   assert.ok(badSig2.suggestions.includes('SIG_BUY_ITEM'));
+});
+
+test('14. Play-ready .gil -> simulator extraction: require closure, default_import_file paths, serverLogic & multi-server containers', () => {
+  // 14a. Lua require closure resolves transitive default_import_file & dotted/slashed paths
+  const mockScripts = [
+    {
+      id: 1073742100,
+      displayName: 'main',
+      relPath: 'main.lua',
+      source: [
+        '-- require("ignored_comment")',
+        'local helper = require("default_import_file/helper")',
+        'local score = game.GetCustomVariable(Enum.CustomVariableEntityType.Level, "stage_score")',
+        'local hp = game.GetCustomVariable(Enum.CustomVariableEntityType.PlayerSelf, "player_hp")',
+        'game.SendClientScriptSignal("OnDiceRoll", 6)',
+      ].join('\n'),
+    },
+    {
+      id: 1073742101,
+      displayName: 'helper',
+      relPath: 'helper.lua',
+      source: 'local u = require("sub.util")\nreturn { add = u.add }\n',
+    },
+    {
+      id: 1073742102,
+      displayName: 'util',
+      relPath: 'sub/util.lua',
+      source: 'return { add = function(a, b) return a + b end }\n',
+    },
+    {
+      id: 1073742103,
+      displayName: 'unused',
+      relPath: 'unused.lua',
+      source: 'return {}\n',
+    },
+  ];
+  assert.deepEqual(extractLuaRequireTargets(mockScripts[0].source), ['default_import_file/helper']);
+  const closure = resolveScriptRequireClosure(mockScripts, [1073742100]);
+  assert.deepEqual(closure.mountedScriptIds, [1073742100]);
+  assert.deepEqual(closure.autoIncludedScriptIds, [1073742101, 1073742102]);
+  assert.ok(!closure.includedScriptIds.includes(1073742103));
+
+  // 14b. buildServerLogicFromGilContext maps f4/f5 custom vars & f10/Lua signals to valid v0.7.2 serverLogic
+  const fakeReadonlyCtx = {
+    customVariables: {
+      summary: [
+        {
+          name: 'stage_score',
+          varType: 3,
+          varTypeName: 'Int',
+          owners: [{ scope: 'entity', ownerId: 100, ownerName: '关卡实体', defaultValue: 42 }],
+        },
+        {
+          name: 'player_hp',
+          varType: 3,
+          varTypeName: 'Int',
+          owners: [{ scope: 'prefab', ownerId: 200, ownerName: '玩家实体', defaultValue: 100 }],
+        },
+      ],
+    },
+    signals: {
+      entries: [
+        { id: 1, name: 'OnDiceRoll', params: [{ name: 'face', varType: 3, varTypeName: 'Int' }] },
+      ],
+    },
+  };
+  const serverLogic = buildServerLogicFromGilContext(fakeReadonlyCtx, mockScripts);
+  assert.equal(serverLogic.version, 1);
+  assert.equal(serverLogic.enabled, true);
+  const levelRule = serverLogic.rules.find(r => r.event === 'entityCreated' && r.entityType === 'Level');
+  const playerRule = serverLogic.rules.find(r => r.event === 'entityCreated' && r.entityType === 'PlayerSelf');
+  const sigRule = serverLogic.rules.find(r => r.event === 'signal' && r.signalName === 'OnDiceRoll');
+  assert.ok(levelRule);
+  assert.equal(levelRule.actions[0].name, 'stage_score');
+  assert.equal(levelRule.actions[0].value, 42);
+  assert.ok(playerRule);
+  assert.equal(playerRule.actions[0].name, 'player_hp');
+  assert.equal(playerRule.actions[0].value, 100);
+  assert.ok(sigRule);
+  assert.equal(sigRule.enabled, false);
+  assert.deepEqual(sigRule.actions[0].params, [{ fromSignalParam: 0 }]);
+
+  // 14c. Full extractGilUiBundle with 2 server containers + transitive Lua require + serverLogic
+  const tmpDir = mkdtempSync(join(tmpdir(), 'gil-play-ready-'));
+  try {
+    const makeWidget = ({ id, name, parentId = null, children = [], kindCodes = [], rootChildRef = null, mountedScriptIds = [] }) => {
+      const parts = [encodeField(501, WIRE_TYPE.VARINT, id)];
+      if (children.length > 0) parts.push(encodeField(503, WIRE_TYPE.LEN, encodePackedVarints(children)));
+      if (parentId !== null) parts.push(encodeField(504, WIRE_TYPE.VARINT, parentId));
+      parts.push(
+        encodeField(505, WIRE_TYPE.LEN, encodeField(12, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.LEN, name)))
+      );
+      const detailParts = kindCodes.map(k => encodeField(502, WIRE_TYPE.VARINT, k));
+      if (rootChildRef !== null) {
+        detailParts.push(encodeField(73, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.VARINT, rootChildRef)));
+      }
+      if (mountedScriptIds.length > 0) {
+        detailParts.push(
+          encodeField(
+            74,
+            WIRE_TYPE.LEN,
+            Buffer.concat(mountedScriptIds.map(sid => encodeField(502, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.VARINT, sid))))
+          )
+        );
+      }
+      parts.push(encodeField(505, WIRE_TYPE.LEN, encodeField(503, WIRE_TYPE.LEN, Buffer.concat(detailParts))));
+      return Buffer.concat(parts);
+    };
+
+    const layout = makeWidget({ id: 1073741825, name: '默认布局', children: [1073741840, 1073741850], kindCodes: [11] });
+    const sc1 = makeWidget({ id: 1073741840, name: '容器A', parentId: 1073741825, kindCodes: [82], rootChildRef: 1073741841 });
+    const root1 = makeWidget({ id: 1073741841, name: 'RootA', parentId: 1073741840, kindCodes: [91], mountedScriptIds: [1073742100] });
+    const sc2 = makeWidget({ id: 1073741850, name: '容器B', parentId: 1073741825, kindCodes: [82], rootChildRef: 1073741851 });
+    const root2 = makeWidget({ id: 1073741851, name: 'RootB', parentId: 1073741850, kindCodes: [91] });
+
+    const f9 = Buffer.concat([
+      encodeField(501, WIRE_TYPE.LEN, encodePackedVarints([1073741825])),
+      encodeField(502, WIRE_TYPE.LEN, layout),
+      encodeField(502, WIRE_TYPE.LEN, sc1),
+      encodeField(502, WIRE_TYPE.LEN, root1),
+      encodeField(502, WIRE_TYPE.LEN, sc2),
+      encodeField(502, WIRE_TYPE.LEN, root2),
+    ]);
+    const f50 = Buffer.concat(
+      mockScripts.map(sc =>
+        encodeField(
+          1,
+          WIRE_TYPE.LEN,
+          Buffer.concat([
+            encodeField(1, WIRE_TYPE.VARINT, sc.id),
+            encodeField(2, WIRE_TYPE.LEN, sc.displayName),
+            encodeField(3, WIRE_TYPE.LEN, sc.relPath),
+            encodeField(5, WIRE_TYPE.LEN, sc.source),
+          ])
+        )
+      )
+    );
+    const gilBuf = wrapContainer(
+      Buffer.concat([
+        encodeField(1, WIRE_TYPE.VARINT, 1073741830),
+        encodeField(2, WIRE_TYPE.LEN, 'PlayReadyStage'),
+        encodeField(9, WIRE_TYPE.LEN, f9),
+        encodeField(50, WIRE_TYPE.LEN, f50),
+      ]),
+      { kind: CONTAINER_KIND.GIL }
+    );
+    const gilPath = join(tmpDir, 'playready.gil');
+    writeFileSync(gilPath, gilBuf);
+
+    const outDir = join(tmpDir, 'extracted');
+    const bundle = extractGilUiBundle(gilPath, outDir, {
+      all: true,
+      includeAllScripts: false,
+      includeRequireClosure: true,
+      includeServerLogic: true,
+    });
+
+    const saveObj = JSON.parse(readFileSync(bundle.savePath, 'utf8'));
+    // Paths keep original relPath without 'lua/' prefix so default_import_file/... works directly
+    const scriptPaths = saveObj.assets.scripts.map(s => s.path).sort();
+    assert.deepEqual(scriptPaths, ['helper.lua', 'main.lua', 'sub/util.lua']);
+    // Both server containers are preserved (second merged into server root children)
+    assert.equal(saveObj.assets.server.root.name, '容器A');
+    assert.ok(saveObj.assets.server.root.children.some(c => c.name === 'RootA'));
+    assert.ok(saveObj.assets.server.root.children.some(c => c.name === '容器B' && c.kind === 'container'));
+    // serverLogic is populated from Lua GetCustomVariable / SendClientScriptSignal
+    assert.equal(saveObj.serverLogic.version, 1);
+    assert.ok(saveObj.serverLogic.rules.some(r => r.event === 'entityCreated' && r.entityType === 'Level'));
+    assert.ok(saveObj.serverLogic.rules.some(r => r.event === 'entityCreated' && r.entityType === 'PlayerSelf'));
+    assert.ok(saveObj.serverLogic.rules.some(r => r.event === 'signal' && r.signalName === 'OnDiceRoll'));
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

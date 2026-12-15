@@ -547,6 +547,8 @@ async function handleRpc(req) {
         all: Boolean(args.all),
         includeReferencedTemplates: args.includeReferencedTemplates !== false,
         includeAllScripts: Boolean(args.includeAllScripts),
+        includeRequireClosure: args.includeRequireClosure !== false,
+        includeServerLogic: args.includeServerLogic !== false,
         baseName: args.baseName || null,
       });
 
