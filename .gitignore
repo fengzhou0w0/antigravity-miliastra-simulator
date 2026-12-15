@@ -15,6 +15,12 @@ desktop.ini
 tmp/
 coverage/
 *.save.json
+*.gil
+*.gia
+gil-extracted/
+gil-exported/
+gil-context/
+exports/
 .qxqy-script-sync-backups/
 .qxqy-guid-sync-backups/
 workspaces.json
