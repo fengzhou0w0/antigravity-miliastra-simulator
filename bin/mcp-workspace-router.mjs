@@ -549,6 +549,7 @@ async function handleRpc(req) {
         includeAllScripts: Boolean(args.includeAllScripts),
         includeRequireClosure: args.includeRequireClosure !== false,
         includeServerLogic: args.includeServerLogic !== false,
+        forceShowCursor: args.forceShowCursor !== false,
         baseName: args.baseName || null,
       });
 
