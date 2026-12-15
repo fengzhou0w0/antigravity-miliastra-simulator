@@ -21,6 +21,22 @@ import { checkRuntimeCompatibility, satisfiesRange } from '../lib/runtime-lock.m
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
 
+function killProcessTree(child) {
+  if (!child || !child.pid) return;
+  if (process.platform === 'win32') {
+    try {
+      execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      return;
+    } catch {}
+  }
+  try {
+    child.kill('SIGTERM');
+  } catch {}
+}
+
 function runHook(payload, envExtra = {}) {
   const out = execFileSync(process.execPath, [join(repoRoot, 'scripts', 'qxqy-hook-engine.mjs')], {
     input: JSON.stringify(payload),
@@ -656,11 +672,12 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
   } finally {
     try { child.stdin.end(); } catch {}
     await new Promise(r => {
-      const t = setTimeout(() => { try { child.kill(); } catch {} r(); }, 1500);
+      const t = setTimeout(() => { killProcessTree(child); r(); }, 1500);
       child.once('exit', () => { clearTimeout(t); r(); });
     });
+    killProcessTree(child);
     await new Promise(r => setTimeout(r, 250));
-    rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 });
   }
 });
 
@@ -746,8 +763,13 @@ test('4. Live Sidecar Loopback Proxy strips frame-ancestors CSP and blocks non-l
     const forbidden = await httpGet(proxyPort, '/health', { host: 'evil.example.com' });
     assert.equal(forbidden.status, 403, 'Non-loopback Host header must be rejected');
   } finally {
-    proc.kill();
-    await new Promise(r => setTimeout(r, 400));
-    rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    killProcessTree(proc);
+    await new Promise(r => {
+      if (proc.exitCode !== null || proc.killed) return r();
+      const t = setTimeout(r, 1500);
+      proc.once('exit', () => { clearTimeout(t); r(); });
+    });
+    await new Promise(r => setTimeout(r, 300));
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 });
   }
 });

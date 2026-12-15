@@ -2,9 +2,15 @@
 
 All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliastra-simulator`) will be documented in this file.
 
-## [Unreleased]
+## [1.2.0] - 2026-12-15
 
 ### Added
+- **One-Click Play-Ready `.gil → Simulator` Full Extraction (`lib/gil-parser/save-bridge.mjs`, `gia-bridge.mjs`, `studio-app-html.mjs`, `app-handlers.mjs`)**:
+  - Added recursive Lua `require(...)` dependency closure (`extractLuaRequireTargets` / `resolveScriptRequireClosure`) so transitive helper modules are automatically included alongside mounted scripts.
+  - Aligned `.save.json` script paths directly with upstream `default_import_file/` aliases (defaulting `luaPathPrefix` to `''`), merged multiple selected server containers into `assets.server.root`, and preserved multi-mount script bindings.
+  - Added automatic `serverLogic` generation (`buildServerLogicFromGilContext`) mapping `.gil` server custom variables (`f4`/`f5`), signals (`f10`), and Lua `GetGlobalCustomVariableValue` / `SendSignal` calls into upstream v0.7.2 `entityCreated` and `signal` rules.
+  - Added reversible simulator compatibility shim (`applySimulatorLuaCompatShim` / `stripSimulatorLuaCompatShim`) wrapping standalone `.imageType = ...` assignments with `pcall` inside `.save.json` copies for built-in primitive image IDs (`100001..100006`) and stripping the marker losslessly on `.gil` write-back.
+  - Upgraded the workbench Extract card to select all UI units and check all `f50` scripts + `serverLogic` by default, display script/variable/signal previews, and provide a **▶ 一键提取并试玩** button (plus a top-toolbar **▶ 试玩** shortcut to `/editor/play`).
 - **Folder-Centric `.gil` Workbench & Per-Directory Action History (`lib/gil-workbench/state.mjs`, `studio-app-html.mjs`)**:
   - Upgraded the workbench top bar from single-file selection to `.gil` folder directory selection (`rememberTargetDir`, also auto-resolving parent directory if a single `.gil` file or quoted path is pasted), with `.gil` file dropdown selection moved directly into the Extract card.
   - Added persistent per-directory `.gil` history (`directoryHistory` in `gil-workbench.json`) tracking `import`, `process` (UI extraction, readonly context export, staging), and `export` actions per file, rendered in a collapsible full-width history panel with action-type filters, current-directory toggle, and one-click directory/`.gil` switching.
@@ -23,6 +29,8 @@ All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliast
   - Consolidated all 8 fragmented `app_*` tools (`app_gil_workbench_state`, `app_gil_set_dir`, `app_gil_set_target`, `app_gil_extract_and_open`, `app_gil_inject_current`, `app_gil_export_staged`, `app_gil_export_readonly_context`, `app_read_guid_ledger`) plus instance management actions (`create_instance`, `switch_instance`, `delete_instance`) into a single `app_gil_workbench({ action, ... })` tool to prevent partial-button disablement in Antigravity tool toggles.
 
 ### Fixed
+- **Windows CI Sidecar Process-Tree Cleanup (`tests/smoke.test.mjs`)**:
+  - Fixed `EBUSY: resource busy or locked` on `windows-latest` during Test 4 cleanup by terminating the entire sidecar process tree via `taskkill /PID <pid> /T /F` on Windows before removing temporary test directories.
 - **Embedded Play Cross-Origin Block (`sidecars/web/main.mjs`)**:
   - Broadened CSP header rewriting to strip all `frame-ancestors` directives (including upstream `/editor/play`'s `frame-ancestors 'self'`) and `x-frame-options`, fixing `Blocked a frame with origin "http://127.0.0.1:4173" from accessing a cross-origin frame` (`qxqyEmbeddedPlay`) inside the Antigravity MCP App iframe.
 - **Sandboxed `.gia` Export Download (`sidecars/web/main.mjs`)**:
