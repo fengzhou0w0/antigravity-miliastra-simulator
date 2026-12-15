@@ -90,11 +90,15 @@ test('1. Plugin JSON manifests and SPDX/GPL-3.0 compliance files are valid', () 
   assert.ok(!mcpRaw.includes('Administrator'), 'mcp_config.json must not hardcode username');
   assert.ok(!mcpRaw.includes('"variables"'), 'mcp_config.json must omit variables for auto-enable');
 
-  // Ensure no private local gir-to-gil references remain anywhere in tracked files
+  // Ensure no private local gir-to-gil references or third-party .gil/.gia samples remain in tracked files
   const trackedFiles = execFileSync('git', ['ls-files'], { cwd: repoRoot, encoding: 'utf8' })
     .split(/\r?\n/)
     .filter(Boolean);
   for (const rel of trackedFiles) {
+    assert.ok(
+      !/^(gil-extracted|gil-exported|gil-context)\//i.test(rel) && !/\.(gil|gia)$/i.test(rel),
+      `Local .gil/.gia sample or extracted artifact must not be tracked in repo: ${rel}`
+    );
     if (rel.endsWith('.png') || rel.endsWith('.svg') || rel === 'tests/smoke.test.mjs') continue;
     const fullPath = join(repoRoot, rel);
     if (!existsSync(fullPath)) continue;
