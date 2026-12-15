@@ -14,6 +14,7 @@ import {
   GIL_SCRIPT_GUID_MIN,
   WIRE_TYPE,
   auditLuaAgainstReadonlyContext,
+  applySimulatorLuaCompatShim,
   buildGiaFromGilUnits,
   buildGuidRemapLedger,
   buildServerLogicFromGilContext,
@@ -44,6 +45,7 @@ import {
   patchGilFile,
   resolveScriptRequireClosure,
   resolveUnitDependencyClosure,
+  stripSimulatorLuaCompatShim,
   unwrapContainer,
   verifyInjectedGil,
   verifyPatchedGil,
@@ -1771,6 +1773,18 @@ test('14. Play-ready .gil -> simulator extraction: require closure, default_impo
     assert.ok(saveObj.serverLogic.rules.some(r => r.event === 'entityCreated' && r.entityType === 'Level'));
     assert.ok(saveObj.serverLogic.rules.some(r => r.event === 'entityCreated' && r.entityType === 'PlayerSelf'));
     assert.ok(saveObj.serverLogic.rules.some(r => r.event === 'signal' && r.signalName === 'OnDiceRoll'));
+
+    // 14d. Reversible simulator imageType compat shim round-trips losslessly
+    const sampleImageLua = [
+      '    c.imageType = mode',
+      '    u.i.imageType = Enum.ImageType.Basic -- inline comment',
+      '    -- c.imageType = commented_out',
+    ].join('\n');
+    const shimmed = applySimulatorLuaCompatShim(sampleImageLua);
+    assert.equal(shimmed.count, 2);
+    assert.ok(shimmed.source.includes('pcall(function() c.imageType = mode end) --[[qxqy-sim-compat]]'));
+    assert.ok(shimmed.source.includes('pcall(function() u.i.imageType = Enum.ImageType.Basic end) --[[qxqy-sim-compat]] -- inline comment'));
+    assert.equal(stripSimulatorLuaCompatShim(shimmed.source), sampleImageLua);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
