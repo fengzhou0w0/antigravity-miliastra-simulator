@@ -651,6 +651,21 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     });
     assert.equal(inst2SetDir.structuredContent.targetGil?.fileName, 'inst2-only.gil');
 
+    // Reset inst2 -> clears its .gil dir/target state without deleting files on disk or touching default instance
+    const inst2Ws = createInstRes.structuredContent.activeWorkspace;
+    const inst2Marker = join(inst2Ws, 'keep-me.txt');
+    writeFileSync(inst2Marker, 'do not delete');
+    const resetInstRes = await rpc('tools/call', {
+      name: 'app_gil_workbench',
+      arguments: { action: 'reset_instance', instanceId: inst2Id },
+    });
+    assert.ok(!resetInstRes.isError, `reset_instance failed: ${JSON.stringify(resetInstRes)}`);
+    assert.equal(resetInstRes.structuredContent.instanceReset?.ok, true);
+    assert.equal(resetInstRes.structuredContent.activeInstanceId, inst2Id);
+    assert.equal(resetInstRes.structuredContent.activeGilDir, inst2Ws, 'reset must clear inst2 activeGilDir back to its workspace');
+    assert.equal(resetInstRes.structuredContent.targetGil, null, 'reset must clear inst2 targetGil');
+    assert.ok(existsSync(inst2Marker), 'reset_instance must NOT delete any disk files');
+
     // Switch back to default instance -> must still point to extGilDir, completely unaffected by inst2
     const switchBackRes = await rpc('tools/call', {
       name: 'app_gil_workbench',
@@ -763,6 +778,38 @@ test('4. Live Sidecar Loopback Proxy strips frame-ancestors CSP and blocks non-l
     assert.equal(saveRes.status, 200);
     assert.equal(saveRes.body.ok, true);
     assert.ok(existsSync(join(ws, 'exports', 'test-export.gia')), 'proxied download must write .gia to workspace/exports');
+
+    // Verify proxied reset endpoint kills & respawns a fresh beyond-simulator-web backend on a new port
+    const resetPayload = JSON.stringify({ workspace: ws });
+    const resetRes = await new Promise((resolveReq, rejectReq) => {
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port: proxyPort,
+          path: '/__qxqy_proxy_reset_instance',
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'content-length': Buffer.byteLength(resetPayload),
+          },
+        },
+        res => {
+          let body = '';
+          res.setEncoding('utf8');
+          res.on('data', c => { body += c; });
+          res.on('end', () => resolveReq({ status: res.statusCode, body: JSON.parse(body) }));
+        }
+      );
+      req.on('error', rejectReq);
+      req.write(resetPayload);
+      req.end();
+    });
+    assert.equal(resetRes.status, 200);
+    assert.equal(resetRes.body.ok, true);
+    assert.equal(resetRes.body.restarted, true);
+    assert.ok(resetRes.body.port > backendBase, `reset backend must spawn on a fresh port > ${backendBase}, got ${resetRes.body.port}`);
+    const editorAfterReset = await httpGet(proxyPort, '/editor');
+    assert.equal(editorAfterReset.status, 200, '/editor must remain healthy right after instance reset');
 
     const forbidden = await httpGet(proxyPort, '/health', { host: 'evil.example.com' });
     assert.equal(forbidden.status, 403, 'Non-loopback Host header must be rejected');

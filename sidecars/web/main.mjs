@@ -174,8 +174,33 @@ function resolveActiveInstanceWorkspace() {
   return realpathSync(candidate);
 }
 
-async function ensureWebBackendForActiveWorkspace() {
-  const realWs = resolveActiveInstanceWorkspace();
+function killWebProc(proc) {
+  if (!proc || !proc.pid || proc.exitCode !== null) return Promise.resolve();
+  return new Promise(resolveKill => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolveKill();
+    };
+    const timer = setTimeout(done, 1500);
+    proc.once('exit', done);
+    if (process.platform === 'win32') {
+      execFile('taskkill.exe', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true }, () => {
+        if (proc.exitCode !== null) done();
+      });
+    } else {
+      try {
+        proc.kill('SIGTERM');
+      } catch {
+        done();
+      }
+    }
+  });
+}
+
+async function ensureWebBackendForWorkspace(realWs) {
   const existing = webInstances.get(realWs);
   if (existing) return existing.port;
 
@@ -198,6 +223,37 @@ async function ensureWebBackendForActiveWorkspace() {
   });
   await waitHealth(port);
   return port;
+}
+
+async function ensureWebBackendForActiveWorkspace() {
+  const realWs = resolveActiveInstanceWorkspace();
+  return ensureWebBackendForWorkspace(realWs);
+}
+
+async function resetWebBackendForWorkspace(targetWorkspace = null) {
+  let realWs = resolveActiveInstanceWorkspace();
+  if (typeof targetWorkspace === 'string' && targetWorkspace.trim()) {
+    const absTarget = resolve(targetWorkspace.trim());
+    mkdirSync(absTarget, { recursive: true });
+    realWs = realpathSync(absTarget);
+  }
+  const existing = webInstances.get(realWs);
+  if (existing) {
+    webInstances.delete(realWs);
+    writeState(s => {
+      if (s.webPorts && typeof s.webPorts === 'object') {
+        delete s.webPorts[realWs];
+      }
+    });
+    await killWebProc(existing.proc);
+  }
+  const port = await ensureWebBackendForWorkspace(realWs);
+  return {
+    ok: true,
+    workspace: realWs,
+    restarted: Boolean(existing),
+    port,
+  };
 }
 
 function isAllowedLoopbackRequest(req) {
@@ -247,6 +303,21 @@ function createProxyServer() {
         'cache-control': 'no-store',
       });
       res.end(DOWNLOAD_SHIM_JS);
+      return;
+    }
+
+    // Reset & restart the beyond-simulator-web backend for the specified (or active) instance workspace
+    if (req.method === 'POST' && reqPath === '/__qxqy_proxy_reset_instance') {
+      try {
+        const raw = await readRequestBody(req, 1024 * 1024);
+        const body = raw.length > 0 ? JSON.parse(raw.toString('utf8')) : {};
+        const result = await resetWebBackendForWorkspace(body?.workspace || null);
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(result));
+      } catch (err) {
+        res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
+      }
       return;
     }
 
