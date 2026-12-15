@@ -4,6 +4,30 @@ All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliast
 
 ## [Unreleased]
 
+### Added
+- **Folder-Centric `.gil` Workbench & Per-Directory Action History (`lib/gil-workbench/state.mjs`, `studio-app-html.mjs`)**:
+  - Upgraded the workbench top bar from single-file selection to `.gil` folder directory selection (`rememberTargetDir`, also auto-resolving parent directory if a single `.gil` file or quoted path is pasted), with `.gil` file dropdown selection moved directly into the Extract card.
+  - Added persistent per-directory `.gil` history (`directoryHistory` in `gil-workbench.json`) tracking `import`, `process` (UI extraction, readonly context export, staging), and `export` actions per file, rendered in a collapsible full-width history panel with action-type filters, current-directory toggle, and one-click directory/`.gil` switching.
+- **Two-Stage Staged `.gil` Write-back & Export + Copy Original Filename (`lib/router/app-handlers.mjs`, `studio-app-html.mjs`)**:
+  - Upgraded the write-back card (`回写与导出（模拟器 → .gil）`) to a safe two-step flow: **暂存并预览 Diff** (`stageTemp: true`) writes into an isolated temporary `.gil` under `${PLUGIN_DATA}/staged-gil/` without touching the original directory; **导出 .gil** (`export_staged`) writes the verified `.gil` (and remap ledger) to the original `.gil` directory, falling back to `<workspace>/gil-exported/` when no original directory exists.
+  - Added a **复制原名** button beside the export filename input with clipboard fallback for sandboxed iframes.
+- **Isolated Multi-Instance Simulator Switcher (`lib/gil-workbench/state.mjs`, `lib/router/app-handlers.mjs`, `sidecars/web/main.mjs`, `studio-app-html.mjs`)**:
+  - Added top-toolbar instance selector (`默认实例` + custom isolated instances via inline creation bar & remove action). Each instance runs its own isolated workspace, dedicated `beyond-simulator-web` process/port, and completely independent `.gil` workbench state.
+- **Disabled-Tool Troubleshooting Documentation (`README.md`, `studio-app-html.mjs`)**:
+  - Added a dedicated `README.md` troubleshooting section and in-panel RPC error guidance for Antigravity `permission_denied: tool "..." is disabled` errors.
+
+### Changed
+- **Workbench Layout & Wording (`lib/gil-workbench/studio-app-html.mjs`)**:
+  - Swapped the two main cards into a natural left-to-right flow: **可视化提取（.gil → 模拟器）** on the left and **回写与导出（模拟器 → .gil）** on the right.
+- **Unified Single MCP App Entrypoint (`lib/router/tool-definitions.mjs`, `lib/router/app-handlers.mjs`, `studio-app-html.mjs`)**:
+  - Consolidated all 8 fragmented `app_*` tools (`app_gil_workbench_state`, `app_gil_set_dir`, `app_gil_set_target`, `app_gil_extract_and_open`, `app_gil_inject_current`, `app_gil_export_staged`, `app_gil_export_readonly_context`, `app_read_guid_ledger`) plus instance management actions (`create_instance`, `switch_instance`, `delete_instance`) into a single `app_gil_workbench({ action, ... })` tool to prevent partial-button disablement in Antigravity tool toggles.
+
+### Fixed
+- **Embedded Play Cross-Origin Block (`sidecars/web/main.mjs`)**:
+  - Broadened CSP header rewriting to strip all `frame-ancestors` directives (including upstream `/editor/play`'s `frame-ancestors 'self'`) and `x-frame-options`, fixing `Blocked a frame with origin "http://127.0.0.1:4173" from accessing a cross-origin frame` (`qxqyEmbeddedPlay`) inside the Antigravity MCP App iframe.
+- **Sandboxed `.gia` Export Download (`sidecars/web/main.mjs`)**:
+  - Injected same-origin `/__qxqy_download_shim.js` into `/editor` HTML (compliant with `script-src 'self'`) to intercept `blob:`/`data:` `<a download>` clicks blocked by the MCP App iframe sandbox and persist exports directly to `<activeInstanceWorkspace>/exports/<filename>` via `POST /__qxqy_proxy_save_download` with an on-page toast notification.
+
 ## [1.1.1] - 2026-12-15
 
 ### Added
