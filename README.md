@@ -67,6 +67,16 @@ npm run install:unix
 
 安装完成后，在 Antigravity 中前往插件管理页（`customization://miliastra-simulator`）即可一键热启停；打开右侧可视化模拟器面板可直接点击 `sidecar://miliastra-simulator/web/` 胶囊或让 AI 调用 `open_qxqy_studio`。
 
+### 常见问题排查：提示 `permission_denied: tool "..." on mcp server "miliastra-simulator_miliastra-simulator" is disabled`
+
+如果你在右侧「`.gil 工作台`」点击提取/暂存/导出，或让 AI 调用某个 `qxqy_*` 工具时遇到上述 `permission_denied ... is disabled` 报错，**这不是 `.gil` 解析失败或插件代码异常**，而是 Antigravity 宿主权限层禁用了对应 MCP 工具的开关：
+
+1. 打开 Antigravity 插件管理页：`customization://miliastra-simulator`（或在左侧 Customizations / Plugins Manager 中找到 **Antigravity Miliastra Simulator**）；
+2. 展开 `miliastra-simulator` MCP Server 的工具开关列表：
+   - **可视化工作台面板依赖工具**：确保唯一的面板入口工具 **`app_gil_workbench`** 处于启用状态（面板所有动作——目录切换、UI 提取、暂存 Diff、正式导出、只读对账、GUID 账本——均已统一收口在该单一工具下，开启它即可让整个工作台全部按钮恢复正常）；
+   - **AI 对话工具**：按需确保 `qxqy_*` 工具处于启用状态（例如 `qxqy_workspace_status`、`qxqy_gil_readonly_context`、`qxqy_studio_ui_screenshot`、`qxqy_studio_play_screenshot` 等）；
+3. 保存开关后，关闭并重新打开右侧「千星模拟器」面板即可恢复。
+
 ---
 
 ## 独立 `.gil` / `.gia` 解析与无损补丁模块

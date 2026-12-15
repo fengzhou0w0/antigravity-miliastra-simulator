@@ -358,9 +358,9 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.ok(names.includes('qxqy_gil_extract_ui'), 'must expose qxqy_gil_extract_ui');
     assert.ok(names.includes('qxqy_gil_inject_ui'), 'must expose qxqy_gil_inject_ui');
     assert.ok(names.includes('qxqy_gil_readonly_context'), 'must expose qxqy_gil_readonly_context');
-    assert.ok(names.includes('app_gil_workbench_state'), 'must expose app_gil_workbench_state');
-    assert.ok(names.includes('app_gil_set_dir'), 'must expose app_gil_set_dir');
-    assert.ok(names.includes('app_gil_export_staged'), 'must expose app_gil_export_staged');
+    assert.ok(names.includes('app_gil_workbench'), 'must expose unified app_gil_workbench tool');
+    assert.ok(!names.includes('app_gil_extract_and_open'), 'legacy fragmented app_gil_* tools must be consolidated into app_gil_workbench');
+    assert.ok(!names.includes('app_read_guid_ledger'), 'app_read_guid_ledger must be consolidated into app_gil_workbench');
 
     const resRead = await rpc('resources/read', { uri: 'ui://miliastra-simulator/studio.html' });
     assert.equal(resRead.contents[0].mimeType, 'text/html;profile=mcp-app');
@@ -373,9 +373,8 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
       appHtml.indexOf('可视化提取（.gil → 模拟器）') < appHtml.indexOf('回写与导出（模拟器 → .gil）'),
       'Extract card must appear before Write-back & Export card'
     );
-    assert.ok(appHtml.includes('app_gil_extract_and_open'), 'MCP App must wire one-click extract');
-    assert.ok(appHtml.includes('app_gil_inject_current'), 'MCP App must wire stageTemp inject');
-    assert.ok(appHtml.includes('app_gil_export_staged'), 'MCP App must wire staged .gil export');
+    assert.ok(appHtml.includes('app_gil_workbench'), 'MCP App must route panel calls through unified app_gil_workbench');
+    assert.ok(appHtml.includes('customization://miliastra-simulator'), 'MCP App must guide users when tool is disabled');
     assert.ok(appHtml.includes('inject-diff-preview'), 'MCP App must include UI tree diff preview container');
     assert.ok(appHtml.includes('btn-stage-inject'), 'MCP App must include stage-and-preview button');
     assert.ok(appHtml.includes('btn-export-gil'), 'MCP App must include export .gil button');
@@ -477,50 +476,51 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.ok(existsSync(extRes.structuredContent.savePath));
     assert.ok(existsSync(extRes.structuredContent.bridgePath));
 
-    // Verify visual .gil workbench app-only tools: target switch, provenance detection (in-place vs cross-stage), readonly context
+    // Verify visual .gil workbench unified app_gil_workbench tool: target switch, provenance detection, readonly context
     const setTargetRes = await rpc('tools/call', {
-      name: 'app_gil_set_target',
-      arguments: { gilPath: injRes.structuredContent.outputGilPath },
+      name: 'app_gil_workbench',
+      arguments: { action: 'set_target', gilPath: injRes.structuredContent.outputGilPath },
     });
     assert.equal(setTargetRes.structuredContent.targetGil.fileName, 'target.patched.gil');
     assert.equal(setTargetRes.structuredContent.targetGil.units.length, 1);
 
     const wbSameSource = await rpc('tools/call', {
-      name: 'app_gil_workbench_state',
-      arguments: { saveRelPath: extRes.structuredContent.saveRelPath },
+      name: 'app_gil_workbench',
+      arguments: { action: 'state', saveRelPath: extRes.structuredContent.saveRelPath },
     });
     assert.equal(wbSameSource.structuredContent.provenance.originType, 'gil-extracted');
     assert.equal(wbSameSource.structuredContent.placementIntent.kind, 'in-place-replace');
 
     // Switch target to the original target.gil (different SHA/path) -> intent must flip to cross-stage-add
     await rpc('tools/call', {
-      name: 'app_gil_set_target',
-      arguments: { gilPath: targetGilPath },
+      name: 'app_gil_workbench',
+      arguments: { action: 'set_target', gilPath: targetGilPath },
     });
     const wbCrossStage = await rpc('tools/call', {
-      name: 'app_gil_workbench_state',
-      arguments: { saveRelPath: extRes.structuredContent.saveRelPath },
+      name: 'app_gil_workbench',
+      arguments: { action: 'state', saveRelPath: extRes.structuredContent.saveRelPath },
     });
     assert.equal(wbCrossStage.structuredContent.placementIntent.kind, 'cross-stage-add');
 
-    // Verify dry-run UI tree diff preview via app_gil_inject_current before writing to disk
+    // Verify dry-run UI tree diff preview via app_gil_workbench before writing to disk
     const diffOutPath = join(wsA, 'dryrun-never-written.gil');
     const dryRunRes = await rpc('tools/call', {
-      name: 'app_gil_inject_current',
+      name: 'app_gil_workbench',
       arguments: {
+        action: 'inject_current',
         targetGilPath,
         saveRelPath: extRes.structuredContent.saveRelPath,
         outputGilPath: diffOutPath,
         dryRun: true,
       },
     });
-    assert.ok(!dryRunRes.isError, `app_gil_inject_current dryRun failed: ${JSON.stringify(dryRunRes)}`);
+    assert.ok(!dryRunRes.isError, `app_gil_workbench inject_current dryRun failed: ${JSON.stringify(dryRunRes)}`);
     assert.equal(dryRunRes.structuredContent.dryRun, true);
     assert.equal(existsSync(diffOutPath), false, 'dryRun must not write output .gil to disk');
     assert.ok(dryRunRes.structuredContent.uiDiff?.summary, 'dryRun must return structured uiDiff.summary');
     assert.ok(dryRunRes.structuredContent.uiDiff.summary.addedCount >= 1, 'uiDiff must show added widgets');
 
-    // Verify directory attachment (app_gil_set_dir) + per-directory import/process/export history
+    // Verify directory attachment (set_dir) + per-directory import/process/export history
     const extGilDir = join(tmp, 'external-gil-folder');
     mkdirSync(extGilDir, { recursive: true });
     const extGilA = join(extGilDir, 'alpha.gil');
@@ -529,10 +529,10 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     writeFileSync(extGilB, readFileSync(injRes.structuredContent.outputGilPath));
 
     const setDirRes = await rpc('tools/call', {
-      name: 'app_gil_set_dir',
-      arguments: { dirPath: extGilDir },
+      name: 'app_gil_workbench',
+      arguments: { action: 'set_dir', dirPath: extGilDir },
     });
-    assert.ok(!setDirRes.isError, `app_gil_set_dir failed: ${JSON.stringify(setDirRes)}`);
+    assert.ok(!setDirRes.isError, `app_gil_workbench set_dir failed: ${JSON.stringify(setDirRes)}`);
     assert.equal(setDirRes.structuredContent.activeGilDir, extGilDir);
     assert.equal(setDirRes.structuredContent.availableGils.length, 2, 'must list all .gil files inside attached directory');
     assert.ok(
@@ -542,54 +542,57 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
 
     // Export readonly context on alpha.gil -> records 'process' action in external-gil-folder history
     const exportRoRes = await rpc('tools/call', {
-      name: 'app_gil_export_readonly_context',
-      arguments: { gilPath: extGilA },
+      name: 'app_gil_workbench',
+      arguments: { action: 'export_readonly_context', gilPath: extGilA },
     });
     assert.equal(exportRoRes.structuredContent.ok, true);
 
-    // Two-step flow: stageTemp into temporary .gil -> export to original directory via app_gil_export_staged
+    // Two-step flow: stageTemp into temporary .gil -> export to original directory via export_staged
     const stageRes = await rpc('tools/call', {
-      name: 'app_gil_inject_current',
+      name: 'app_gil_workbench',
       arguments: {
+        action: 'inject_current',
         targetGilPath: extGilA,
         saveRelPath: extRes.structuredContent.saveRelPath,
         stageTemp: true,
       },
     });
-    assert.ok(!stageRes.isError, `app_gil_inject_current stageTemp failed: ${JSON.stringify(stageRes)}`);
+    assert.ok(!stageRes.isError, `app_gil_workbench stageTemp failed: ${JSON.stringify(stageRes)}`);
     assert.equal(stageRes.structuredContent.staged, true);
     assert.ok(existsSync(stageRes.structuredContent.stagedGilPath), 'staged temp .gil must exist');
     assert.equal(existsSync(join(extGilDir, 'alpha.patched.gil')), false, 'stageTemp must NOT write to original directory yet');
 
     const exportStagedRes = await rpc('tools/call', {
-      name: 'app_gil_export_staged',
+      name: 'app_gil_workbench',
       arguments: {
+        action: 'export_staged',
         stagedGilPath: stageRes.structuredContent.stagedGilPath,
         targetGilPath: extGilA,
         effectiveMode: stageRes.structuredContent.effectiveMode,
       },
     });
-    assert.ok(!exportStagedRes.isError, `app_gil_export_staged failed: ${JSON.stringify(exportStagedRes)}`);
+    assert.ok(!exportStagedRes.isError, `app_gil_workbench export_staged failed: ${JSON.stringify(exportStagedRes)}`);
     assert.equal(exportStagedRes.structuredContent.usedFallbackDir, false);
     assert.equal(exportStagedRes.structuredContent.outputGilPath, join(extGilDir, 'alpha.patched.gil'));
     assert.ok(existsSync(exportStagedRes.structuredContent.outputGilPath), 'exported .gil must exist in original directory');
 
     // Fallback directory when no targetGilPath (no original directory) -> exports to <workspace>/gil-exported/
     const fallbackExportRes = await rpc('tools/call', {
-      name: 'app_gil_export_staged',
+      name: 'app_gil_workbench',
       arguments: {
+        action: 'export_staged',
         stagedGilPath: stageRes.structuredContent.stagedGilPath,
         outputGilPath: 'fallback-out.gil',
       },
     });
-    assert.ok(!fallbackExportRes.isError, `fallback app_gil_export_staged failed: ${JSON.stringify(fallbackExportRes)}`);
+    assert.ok(!fallbackExportRes.isError, `fallback export_staged failed: ${JSON.stringify(fallbackExportRes)}`);
     assert.equal(fallbackExportRes.structuredContent.usedFallbackDir, true);
     assert.equal(fallbackExportRes.structuredContent.outputGilPath, join(wsA, 'gil-exported', 'fallback-out.gil'));
     assert.ok(existsSync(fallbackExportRes.structuredContent.outputGilPath));
 
     const wbWithHistory = await rpc('tools/call', {
-      name: 'app_gil_workbench_state',
-      arguments: {},
+      name: 'app_gil_workbench',
+      arguments: { action: 'state' },
     });
     const extDirHist = wbWithHistory.structuredContent.history.find(h => h.dirPath === extGilDir);
     assert.ok(extDirHist, 'history must include external-gil-folder');
@@ -598,6 +601,12 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.ok(extDirHist.counts.export >= 1, 'history must count export');
     const alphaRec = extDirHist.files.find(f => f.fileName === 'alpha.gil');
     assert.ok(alphaRec && alphaRec.types.includes('import') && alphaRec.types.includes('process') && alphaRec.types.includes('export'));
+
+    const ledgerRes = await rpc('tools/call', {
+      name: 'app_gil_workbench',
+      arguments: { action: 'read_guid_ledger' },
+    });
+    assert.ok(!ledgerRes.isError && Array.isArray(ledgerRes.structuredContent.ledgers));
 
     // Verify qxqy_gil_readonly_context MCP tool
     const readonlyRes = await rpc('tools/call', {
