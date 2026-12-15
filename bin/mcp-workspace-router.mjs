@@ -7,19 +7,17 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
+  auditGilLuaReferences,
   catalogGilUiUnits,
+  computeGilUiInjectDiff,
   exportGilReadonlyContext,
-  extractGilReadonlyContext,
   extractGilUiBundle,
-  formatReadonlyContextLuaTemplate,
   injectGiaIntoGil,
 } from '../lib/gil-parser/index.mjs';
-import {
-  buildGilWorkbenchState,
-  queryWebJson,
-  rememberTargetGil,
-} from '../lib/gil-workbench/state.mjs';
 import { renderStudioAppHtml } from '../lib/gil-workbench/studio-app-html.mjs';
+import { checkRuntimeCompatibility } from '../lib/runtime-lock.mjs';
+import { buildRouterExtraTools } from '../lib/router/tool-definitions.mjs';
+import { handleAppToolCall } from '../lib/router/app-handlers.mjs';
 
 const STUDIO_RESOURCE_URI = 'ui://miliastra-simulator/studio.html';
 const SUPPORTED_PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -103,10 +101,30 @@ function normalizeRelativeArg(wsPath, maybePath) {
   return rel.replaceAll('\\', '/');
 }
 
+const SKIP_SCAN_DIRS = new Set(['node_modules', '.git', '.gemini', 'dist', 'build', '.cache']);
+
+function collectSaveFilesRecursive(wsPath, maxDepth = 3) {
+  const found = [];
+  function walk(dir, depth) {
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.isFile() && e.name.endsWith('.save.json')) {
+        found.push(relative(wsPath, join(dir, e.name)).replaceAll('\\', '/'));
+      } else if (e.isDirectory() && depth < maxDepth && !SKIP_SCAN_DIRS.has(e.name)) {
+        walk(join(dir, e.name), depth + 1);
+      }
+    }
+  }
+  walk(wsPath, 0);
+  found.sort();
+  return found;
+}
+
 function scanPendingGuidLedger(wsPath) {
   const ledgers = [];
   try {
-    const files = readdirSync(wsPath).filter(f => f.endsWith('.save.json'));
+    const files = collectSaveFilesRecursive(wsPath, 3);
     for (const file of files) {
       try {
         const parsed = JSON.parse(readFileSync(join(wsPath, file), 'utf8'));
@@ -309,326 +327,15 @@ function getActiveWorkspaceInfo() {
   };
 }
 
-const routerExtraTools = [
-  {
-    name: 'qxqy_workspace_status',
-    description: '查询或手动覆盖 miliastra-simulator 动态路由网关当前绑定的工作区目录、活跃句柄池、门禁开关状态、待同步 GUID 账本与本地 Web 服务地址。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        setWorkspace: {
-          type: 'string',
-          description: '可选：临时强制指定工作区绝对路径；传空字符串恢复自动跟随当前项目工作区。',
-        },
-      },
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'open_qxqy_studio',
-    title: '千星模拟器',
-    description: '在 Antigravity 右侧辅助面板打开当前工作区的千星奇域 2D+Lua 可视化模拟器（含一键向当前对话推送待同步 GUID 变更账本工具栏）。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        view: {
-          type: 'string',
-          enum: ['editor', 'preview'],
-          description: '默认 editor（完整编辑器），可选 preview（700ms 磁盘实时监听只读预览页）。',
-        },
-      },
-      additionalProperties: false,
-    },
-    _meta: {
-      ui: { resourceUri: STUDIO_RESOURCE_URI, prefersBorder: false },
-      'com.google.antigravity/ui': {
-        entrypoints: [
-          { type: 'aux_pane', title: '千星模拟器', hideFloatingComposer: true },
-          { type: 'global', title: '千星模拟器' },
-        ],
-      },
-    },
-  },
-  {
-    name: 'app_read_guid_ledger',
-    description: 'App-only helper for MCP App toolbar to inspect pending controlGuidChanges in the active workspace.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    _meta: { ui: { visibility: ['app'] } },
-  },
-  {
-    name: 'app_gil_workbench_state',
-    description: 'App-only helper for the right-hand .gil visual workbench to query available .gil files, active target overview, current save provenance, and placement intent.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        saveRelPath: { type: 'string' },
-      },
-      additionalProperties: false,
-    },
-    _meta: { ui: { visibility: ['app'] } },
-  },
-  {
-    name: 'app_gil_set_target',
-    description: 'App-only helper to switch or attach a local .gil file and remember it in recent history.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        gilPath: { type: 'string' },
-      },
-      required: ['gilPath'],
-      additionalProperties: false,
-    },
-    _meta: { ui: { visibility: ['app'] } },
-  },
-  {
-    name: 'app_gil_extract_and_open',
-    description: 'App-only helper to extract selected UI units from the target .gil and immediately open the generated .save.json in beyond-simulator-web.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        gilPath: { type: 'string' },
-        unitIds: { type: 'array', items: { type: 'string' } },
-        includeAllScripts: { type: 'boolean' },
-        includeReferencedTemplates: { type: 'boolean' },
-      },
-      required: ['gilPath', 'unitIds'],
-      additionalProperties: false,
-    },
-    _meta: { ui: { visibility: ['app'] } },
-  },
-  {
-    name: 'app_gil_inject_current',
-    description: 'App-only helper to export the current .save.json via upstream simulator and inject it losslessly into the active target .gil.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        targetGilPath: { type: 'string' },
-        saveRelPath: { type: 'string' },
-        outputGilPath: { type: 'string' },
-        autoCalibrateLua: { type: 'string', enum: ['safe', 'all', 'none'] },
-        forceIgnorePendingGuids: { type: 'boolean' },
-      },
-      required: ['targetGilPath', 'saveRelPath'],
-      additionalProperties: false,
-    },
-    _meta: { ui: { visibility: ['app'] } },
-  },
-  {
-    name: 'app_gil_export_readonly_context',
-    description: 'App-only helper to export read-only server variables, signals, localization keys, and audio IDs from the target .gil into the active workspace.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        gilPath: { type: 'string' },
-      },
-      required: ['gilPath'],
-      additionalProperties: false,
-    },
-    _meta: { ui: { visibility: ['app'] } },
-  },
-  {
-    name: 'qxqy_gil_readonly_context',
-    description: '只读解析目标 .gil 关卡存档中的既有服务端自定义变量定义（f4/f5）、信号清单（f10）、多语言本地化 Key（f35）、全局音效（f23）与全局计时器（f12），并支持导出 JSON 对账清单或可直接参考的 Lua 常量模板。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        gilPath: {
-          type: 'string',
-          description: '目标 .gil 文件路径（支持绝对路径或相对当前工作区路径）。',
-        },
-        jsonOutPath: {
-          type: 'string',
-          description: '可选：导出结构化 JSON 对账清单的文件路径。',
-        },
-        luaOutPath: {
-          type: 'string',
-          description: '可选：导出只读 Lua 常量参考模板（StageRef）的文件路径。',
-        },
-        includeLuaTemplate: {
-          type: 'boolean',
-          description: '是否在返回结果中附带 Lua 参考模板源码（默认 true）。',
-        },
-      },
-      required: ['gilPath'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'qxqy_gil_inspect_ui',
-    description: '解析指定 .gil 关卡存档中的 f9 客户端 UI 控件树与 f50 脚本，按功能拆组列出可独立提取的服务端「客户端控件容器」、客户端控件模板、挂载脚本及受保护的内置 HUD 布局。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        gilPath: {
-          type: 'string',
-          description: '.gil 文件路径（支持绝对路径或相对当前工作区路径）。',
-        },
-      },
-      required: ['gilPath'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'qxqy_gil_extract_ui',
-    description: '从 .gil 关卡存档中按需提取单个或多个功能 UI（服务端客户端控件容器 / 客户端控件模板）及关联 Lua 脚本，默认同时生成标准 .gia、可直接打开的千星模拟器 .save.json、gil-ui-bridge.json 溯源回写账本与 lua/ 源码文件。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        gilPath: {
-          type: 'string',
-          description: '源 .gil 文件路径（支持绝对路径或相对当前工作区路径）。',
-        },
-        outputDir: {
-          type: 'string',
-          description: '可选：提取输出目录（默认输出到当前工作区下的 gil-extracted/<关卡或UI名>）。',
-        },
-        unitIds: {
-          type: 'array',
-          items: { type: 'string' },
-          description: '可选：按 qxqy_gil_inspect_ui 返回的 unitId 精确选择（如 server-container:1073741845 或 client-template:1073741854）。',
-        },
-        rootIds: {
-          type: 'array',
-          items: { type: 'number' },
-          description: '可选：按根控件 GUID 选择功能 UI。',
-        },
-        names: {
-          type: 'array',
-          items: { type: 'string' },
-          description: '可选：按功能 UI 名称选择（如 ["枪", "客户端控件容器"]）。',
-        },
-        types: {
-          type: 'array',
-          items: { type: 'string', enum: ['server-container', 'client-template'] },
-          description: '可选：按功能类型批量筛选。',
-        },
-        all: {
-          type: 'boolean',
-          description: '是否提取该 .gil 全部可提取客户端 UI（默认 false；未指定任何筛选条件时自动提取全部）。',
-        },
-        includeReferencedTemplates: {
-          type: 'boolean',
-          description: '是否自动递归纳入被模板引用控件(89)与网格视窗列表项(92)引用的全部子模板（默认 true，防止跨关悬空引用）。',
-        },
-        includeAllScripts: {
-          type: 'boolean',
-          description: '是否携带全部 f50 脚本（默认 false，仅携带所选 UI 挂载的脚本；若脚本间存在 require 依赖建议设为 true）。',
-        },
-        baseName: {
-          type: 'string',
-          description: '可选：自定义输出 .gia 与 .save.json 的文件名前缀。',
-        },
-      },
-      required: ['gilPath'],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: 'qxqy_gil_inject_ui',
-    description: '将千星模拟器中绘制或迭代好的单一功能客户端 UI（或任意标准 .gia）无损置入目标 .gil 存档的 f9/f50，其余 3D 场景/服务端节点图/未改动 UI 保持 100% 字节级一致。默认输出新 .gil 文件（绝不覆写原文件）；提供 bridgePath 时自动执行原位替换保留原 GUID。',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        targetGilPath: {
-          type: 'string',
-          description: '目标 .gil 文件路径（支持绝对路径或相对当前工作区路径）。',
-        },
-        outputGilPath: {
-          type: 'string',
-          description: '可选：输出的新 .gil 文件路径（默认在同目录生成 <原名>.patched.gil，绝不覆盖原文件）。',
-        },
-        handle: {
-          type: 'string',
-          description: '可选：活跃千星模拟器工程 handle（传入后路由层自动调用上游 qxqy_studio_export 导出最新标准 .gia 再置入，与 giaPath 二选一）。',
-        },
-        giaPath: {
-          type: 'string',
-          description: '可选：直接置入的现成 .gia 文件路径（与 handle 二选一）。',
-        },
-        exportFormat: {
-          type: 'string',
-          enum: ['gia-combined', 'gia-partial', 'gia'],
-          description: '配合 handle 使用时的上游导出格式（传入 controlIds 时默认 gia-partial，否则默认 gia-combined）。',
-        },
-        controlIds: {
-          type: 'array',
-          items: { type: 'string' },
-          description: '配合 handle + gia-partial 使用时，仅导出并置入选定的客户端 Authoring 控件 ID 子树。',
-        },
-        includeScripts: {
-          type: 'boolean',
-          description: '配合 handle 导出时是否包含关联 Lua 脚本（默认 true）。',
-        },
-        bridgePath: {
-          type: 'string',
-          description: '可选：gil-ui-bridge.json 溯源账本路径（提供时自动以 replace 模式原位替换对应旧 UI，保持原 GUID 与布局槽位）。',
-        },
-        mode: {
-          type: 'string',
-          enum: ['auto', 'add', 'replace'],
-          description: '置入模式：auto（默认，有 bridgePath 或 replaceRootIds 则原位替换，否则新增）、add（新增独立 UI）、replace（原位替换）。',
-        },
-        replaceRootIds: {
-          type: 'array',
-          items: { type: 'number' },
-          description: '可选：显式指定要原位替换的旧根控件 GUID 列表。',
-        },
-        layoutParentId: {
-          type: 'number',
-          description: '可选：置入服务端「客户端控件容器」时的目标布局根 ID（默认自动匹配「默认布局」）。',
-        },
-        mountUnderWidgetId: {
-          type: 'number',
-          description: '可选：将待置入的客户端 UI 直接挂载到目标 .gil 某个已有父控件 GUID 下。',
-        },
-        conflictPolicy: {
-          type: 'string',
-          enum: ['preserve-or-remap', 'remap-all', 'error'],
-          description: 'GUID 冲突策略：preserve-or-remap（默认，无冲突保留，冲突自动安全重映射并联动更新内部引用）、remap-all、error。',
-        },
-        syncScripts: {
-          type: 'boolean',
-          description: '是否同步 .gia 内的 Lua 脚本到 .gil f50 并对齐 f74 挂载（默认 true）。',
-        },
-        autoCalibrateLua: {
-          type: 'string',
-          enum: ['safe', 'all', 'none'],
-          description: '发生 GUID 碰撞重映射后，对配套置入 Lua 源码的语义校准策略：safe（默认，自动校准高置信度模板/控件常量与 API 参数，模糊裸数字保留提醒）、all（校准所有精确 GUID 字面量，仍跳过运行时实例 ID）、none（仅扫描提醒）。',
-        },
-        writeRemapLedger: {
-          type: 'boolean',
-          description: '发生 GUID 重映射且非 dryRun 时，是否在输出 .gil 同目录自动写出 <原名>.guid-remap-ledger.json 映射账本（默认 true）。',
-        },
-        preserveUnknownComponents: {
-          type: 'boolean',
-          description: '原位更新时是否从 bridgePath 快照保留模拟器未覆盖的未知原生 f505 组件（默认 true）。',
-        },
-        strictMounts: {
-          type: 'boolean',
-          description: '校验阶段发现悬空脚本挂载时是否报错阻止输出（默认 true）。',
-        },
-        allowOverwrite: {
-          type: 'boolean',
-          description: '是否允许当 outputGilPath 与 targetGilPath 相同时先自动备份 .bak 再覆写（默认 false，安全禁止覆盖原文件）。',
-        },
-        dryRun: {
-          type: 'boolean',
-          description: '仅在内存中执行置入与全量字节校验，不写出文件（默认 false）。',
-        },
-      },
-      required: ['targetGilPath'],
-      additionalProperties: false,
-    },
-  },
-];
+const routerExtraTools = buildRouterExtraTools(STUDIO_RESOURCE_URI);
 
 function send(msg) {
   process.stdout.write(JSON.stringify(msg) + '\n');
 }
 
-function toolResult(value) {
+function toolResult(value, customText = null) {
   return {
-    content: [{ type: 'text', text: JSON.stringify(value, null, 2) }],
+    content: [{ type: 'text', text: customText ?? JSON.stringify(value, null, 2) }],
     structuredContent: value,
   };
 }
@@ -716,10 +423,12 @@ async function handleRpc(req) {
         }
       }
       const info = getActiveWorkspaceInfo();
-      return toolResult({
+      const runtimeCompatibility = checkRuntimeCompatibility();
+      const payload = {
         activeWorkspace: info.workspace,
         source: info.source,
         sidecarProxyOrigin: getProxyOrigin(info.raw),
+        runtimeCompatibility,
         gates: readGateConfigSummary(info.workspace),
         pendingGuidLedgers: scanPendingGuidLedger(info.workspace).map(l => ({
           archivePath: l.archivePath,
@@ -731,322 +440,25 @@ async function handleRpc(req) {
           workspace: v.workspace,
           rawHandle: v.rawHandle,
         })),
-      });
+      };
+      const warningBanner = runtimeCompatibility.warnings.length > 0
+        ? `[RUNTIME COMPATIBILITY WARNING]\n${runtimeCompatibility.warnings.map(w => `- ${w}`).join('\n')}${runtimeCompatibility.installCommand ? `\nSuggested command: ${runtimeCompatibility.installCommand}` : ''}\n\n`
+        : '';
+      return toolResult(payload, warningBanner + JSON.stringify(payload, null, 2));
     }
 
-    if (name === 'app_read_guid_ledger') {
-      const info = getActiveWorkspaceInfo();
-      return toolResult({
-        activeWorkspace: info.workspace,
-        ledgers: scanPendingGuidLedger(info.workspace),
-      });
-    }
-
-    if (name === 'app_gil_workbench_state') {
-      const info = getActiveWorkspaceInfo();
-      const proxyOrigin = getProxyOrigin(info.raw);
-      const state = await buildGilWorkbenchState({
-        dataDir,
-        workspace: info.workspace,
-        webOrigin: proxyOrigin,
-      });
-      if (typeof args.saveRelPath === 'string' && args.saveRelPath.trim()) {
-        const overrideAbs = isAbsolute(args.saveRelPath)
-          ? resolve(args.saveRelPath)
-          : resolve(info.workspace, args.saveRelPath);
-        if (existsSync(overrideAbs)) {
-          // Re-run with a synthetic state override if user picked a different save in dropdown
-          const refreshed = await buildGilWorkbenchState({
-            dataDir,
-            workspace: info.workspace,
-            webOrigin: null,
-          });
-          // Re-evaluate provenance for the chosen save by matching against availableSaves
-          const matchedSave = refreshed.availableSaves.find(s => resolve(info.workspace, s.relPath) === overrideAbs);
-          if (matchedSave && state.currentSave?.absPath !== overrideAbs) {
-            const parsedSave = JSON.parse(readFileSync(overrideAbs, 'utf8'));
-            const pendingChanges = Array.isArray(parsedSave?.controlGuidChanges) ? parsedSave.controlGuidChanges : [];
-            state.currentSave = {
-              absPath: overrideAbs,
-              relPath: normalizeRelativeArg(info.workspace, overrideAbs),
-              name: parsedSave?.meta?.name || basename(overrideAbs, '.save.json'),
-              activeAssetType: parsedSave?.activeAssetType || 'server-control-template',
-              pendingGuidChangeCount: pendingChanges.length,
-              pendingGuidChanges: pendingChanges,
-            };
-            const sibBridge = join(dirname(overrideAbs), 'gil-ui-bridge.json');
-            if (existsSync(sibBridge)) {
-              try {
-                const m = JSON.parse(readFileSync(sibBridge, 'utf8'));
-                if (m?.format === 'qxqy-gil-ui-bridge') {
-                  const units = Array.isArray(m.units) ? m.units : [];
-                  state.provenance = {
-                    originType: 'gil-extracted',
-                    label: `提取自 ${m.sourceGil?.levelName || (m.sourceGil?.path ? basename(m.sourceGil.path) : '未知 .gil')}`,
-                    sourceGilPath: m.sourceGil?.path || null,
-                    sourceGilLevelName: m.sourceGil?.levelName || null,
-                    sourceGilSha256: m.sourceGil?.sha256 || null,
-                    unitNames: units.filter(u => !u.autoIncluded).map(u => u.name),
-                    autoIncludedUnitNames: units.filter(u => u.autoIncluded).map(u => u.name),
-                    unitIds: units.map(u => u.unitId),
-                    bridgePath: sibBridge,
-                    bridgeRelPath: normalizeRelativeArg(info.workspace, sibBridge),
-                  };
-                  const samePath = Boolean(
-                    m.sourceGil?.path &&
-                    state.targetGil?.path &&
-                    (process.platform === 'win32'
-                      ? resolve(m.sourceGil.path).toLowerCase() === resolve(state.targetGil.path).toLowerCase()
-                      : resolve(m.sourceGil.path) === resolve(state.targetGil.path))
-                  );
-                  const sameSha = Boolean(m.sourceGil?.sha256 && state.targetGil?.sha256 && m.sourceGil.sha256 === state.targetGil.sha256);
-                  state.placementIntent = (samePath || sameSha)
-                    ? {
-                        mode: 'replace',
-                        kind: 'in-place-replace',
-                        sameSourceGil: true,
-                        title: '原位回写（保留原 GUID 与布局槽位）',
-                        description: `当前存档与目标 .gil 同源，将使用 ${state.provenance.bridgeRelPath} 原位无损替换对应 UI 单元并保留原始 GUID。`,
-                      }
-                    : {
-                        mode: 'add',
-                        kind: 'cross-stage-add',
-                        sameSourceGil: false,
-                        title: '跨关置入（新增并自动处理 GUID 冲突）',
-                        description: '来源 .gil 与当前目标 .gil 不同，将以新增模式置入并自动处理 GUID 碰撞重映射与 Lua 校准。',
-                      };
-                }
-              } catch {}
-            } else {
-              state.provenance = {
-                originType: 'new-project',
-                label: '新建工程（独立绘制，无 .gil 提取溯源）',
-                sourceGilPath: null,
-                sourceGilLevelName: null,
-                sourceGilSha256: null,
-                unitNames: [],
-                autoIncludedUnitNames: [],
-                unitIds: [],
-                bridgePath: null,
-                bridgeRelPath: null,
-              };
-              state.placementIntent = state.targetGil
-                ? {
-                    mode: 'add',
-                    kind: 'cross-stage-add',
-                    sameSourceGil: false,
-                    title: '跨关置入（新增并自动处理 GUID 冲突）',
-                    description: '将作为独立客户端 UI 新增置入目标 .gil，发生 GUID 冲突时自动安全重映射并校准 Lua 源码。',
-                  }
-                : state.placementIntent;
-            }
-          }
-        }
-      }
-      return toolResult(state);
-    }
-
-    if (name === 'app_gil_set_target') {
-      const info = getActiveWorkspaceInfo();
-      rememberTargetGil(dataDir, info.workspace, args.gilPath);
-      const state = await buildGilWorkbenchState({
-        dataDir,
-        workspace: info.workspace,
-        webOrigin: getProxyOrigin(info.raw),
-      });
-      return toolResult(state);
-    }
-
-    if (name === 'app_gil_extract_and_open') {
-      const info = getActiveWorkspaceInfo();
-      const absGil = isAbsolute(args.gilPath) ? resolve(args.gilPath) : resolve(info.workspace, args.gilPath);
-      if (!existsSync(absGil)) throw new Error(`.gil file not found: ${absGil}`);
-      rememberTargetGil(dataDir, info.workspace, absGil);
-
-      const safeDir = `${basename(absGil, extname(absGil))}-${Date.now().toString(36)}`.replace(/[\\/:*?"<>|]/g, '-');
-      const outDir = resolve(info.workspace, 'gil-extracted', safeDir);
-      const bundle = extractGilUiBundle(absGil, outDir, {
-        unitIds: Array.isArray(args.unitIds) && args.unitIds.length ? args.unitIds : null,
-        includeReferencedTemplates: args.includeReferencedTemplates !== false,
-        includeAllScripts: Boolean(args.includeAllScripts),
-      });
-      const saveRelPath = bundle.savePath ? normalizeRelativeArg(info.workspace, bundle.savePath) : null;
-      let openedInWeb = false;
-      if (saveRelPath) {
-        const proxyOrigin = getProxyOrigin(info.raw);
-        const openRes = await queryWebJson(proxyOrigin, '/api/open', 'POST', {
-          path: saveRelPath,
-          expectedWorkspace: info.workspace,
-        });
-        openedInWeb = Boolean(openRes.ok && openRes.data?.ok);
-      }
-      return toolResult({
-        ok: true,
-        openedInWeb,
-        ...bundle,
-        saveRelPath,
-        giaRelPath: bundle.giaPath ? normalizeRelativeArg(info.workspace, bundle.giaPath) : null,
-        bridgeRelPath: bundle.bridgePath ? normalizeRelativeArg(info.workspace, bundle.bridgePath) : null,
-      });
-    }
-
-    if (name === 'app_gil_inject_current') {
-      const info = getActiveWorkspaceInfo();
-      const absTargetGil = isAbsolute(args.targetGilPath)
-        ? resolve(args.targetGilPath)
-        : resolve(info.workspace, args.targetGilPath);
-      if (!existsSync(absTargetGil)) throw new Error(`Target .gil file not found: ${absTargetGil}`);
-      const absSave = isAbsolute(args.saveRelPath)
-        ? resolve(args.saveRelPath)
-        : resolve(info.workspace, args.saveRelPath);
-      if (!existsSync(absSave)) throw new Error(`.save.json file not found: ${absSave}`);
-
-      const parsedSave = JSON.parse(readFileSync(absSave, 'utf8'));
-      const pendingChanges = Array.isArray(parsedSave?.controlGuidChanges) ? parsedSave.controlGuidChanges : [];
-      if (pendingChanges.length > 0 && !args.forceIgnorePendingGuids) {
-        throw new Error(
-          `当前存档存在 ${pendingChanges.length} 项未清账的 controlGuidChanges，请先推送 GUID 账本同步 Lua 引用后再置入。`
-        );
-      }
-
-      // Check sibling bridge manifest for automatic in-place vs cross-stage intent
-      const sibBridge = join(dirname(absSave), 'gil-ui-bridge.json');
-      let bridgeManifest = null;
-      let effectiveMode = 'add';
-      if (existsSync(sibBridge)) {
-        try {
-          const m = JSON.parse(readFileSync(sibBridge, 'utf8'));
-          if (m?.format === 'qxqy-gil-ui-bridge') {
-            const targetSha = createHash('sha256').update(readFileSync(absTargetGil)).digest('hex');
-            const samePath = Boolean(
-              m.sourceGil?.path &&
-              (process.platform === 'win32'
-                ? resolve(m.sourceGil.path).toLowerCase() === absTargetGil.toLowerCase()
-                : resolve(m.sourceGil.path) === absTargetGil)
-            );
-            const sameSha = Boolean(m.sourceGil?.sha256 && m.sourceGil.sha256 === targetSha);
-            if (samePath || sameSha) {
-              bridgeManifest = m;
-              effectiveMode = 'replace';
-            }
-          }
-        } catch {}
-      }
-
-      // Open save via upstream beyond-simulator-mcp and export combined .gia
-      const backend = await getBackendForWorkspace(info.workspace, info.raw);
-      const saveRel = normalizeRelativeArg(backend.workspace, absSave);
-      const openRes = await backend.request('tools/call', {
-        name: 'qxqy_project_open',
-        arguments: { path: saveRel },
-      });
-      if (openRes?.isError || !openRes?.structuredContent?.handle) {
-        throw new Error(`Upstream qxqy_project_open failed for ${saveRel}: ${JSON.stringify(openRes)}`);
-      }
-      const rawHandle = openRes.structuredContent.handle;
-      const getRes = await backend.request('tools/call', {
-        name: 'qxqy_studio_get',
-        arguments: { handle: rawHandle },
-      });
-      const expectedRevision = getRes?.structuredContent?.revision;
-
-      const tmpExportRel = `.qxqy-wb-inject-tmp-${process.pid}-${Date.now()}.gia`;
-      const tmpExportAbs = resolve(backend.workspace, tmpExportRel);
-      let giaBuf = null;
-      try {
-        const expRes = await backend.request('tools/call', {
-          name: 'qxqy_studio_export',
-          arguments: {
-            handle: rawHandle,
-            action: 'export',
-            args: {
-              format: 'gia-combined',
-              includeScripts: true,
-              ...(Number.isInteger(expectedRevision) ? { expectedRevision } : {}),
-              path: tmpExportRel,
-            },
-          },
-        });
-        if (expRes?.isError) {
-          throw new Error(`Upstream qxqy_studio_export failed: ${JSON.stringify(expRes)}`);
-        }
-        if (existsSync(tmpExportAbs)) {
-          giaBuf = readFileSync(tmpExportAbs);
-        } else if (typeof expRes?.structuredContent?.base64 === 'string') {
-          giaBuf = Buffer.from(expRes.structuredContent.base64, 'base64');
-        } else {
-          throw new Error('Upstream qxqy_studio_export returned neither file nor base64 payload');
-        }
-      } finally {
-        if (existsSync(tmpExportAbs)) {
-          try { rmSync(tmpExportAbs, { force: true }); } catch {}
-        }
-      }
-
-      const defaultOut = (() => {
-        const ext = extname(absTargetGil) || '.gil';
-        const stem = basename(absTargetGil, ext);
-        return join(dirname(absTargetGil), `${stem}.patched${ext}`);
-      })();
-      const absOut = args.outputGilPath
-        ? (isAbsolute(args.outputGilPath) ? resolve(args.outputGilPath) : resolve(dirname(absTargetGil), args.outputGilPath))
-        : defaultOut;
-      if (absOut === absTargetGil) {
-        throw new Error('为保护原文件，可视化面板默认不允许直接覆盖源 .gil，请使用不同的输出文件名。');
-      }
-
-      const injRes = injectGiaIntoGil(readFileSync(absTargetGil), giaBuf, {
-        mode: effectiveMode,
-        conflictPolicy: 'preserve-or-remap',
-        bridgeManifest,
-        syncScripts: true,
-        autoCalibrateLua: args.autoCalibrateLua || 'safe',
-        preserveUnknownComponents: true,
-        strictMounts: true,
-        verify: true,
-      });
-
-      mkdirSync(dirname(absOut), { recursive: true });
-      writeFileSync(absOut, injRes.buffer);
-
-      let ledgerPath = null;
-      if (injRes.report?.guidRemapLedger?.hasRemaps) {
-        const ext = extname(absOut) || '.gil';
-        const stem = basename(absOut, ext);
-        ledgerPath = join(dirname(absOut), `${stem}.guid-remap-ledger.json`);
-        writeFileSync(ledgerPath, JSON.stringify(injRes.report.guidRemapLedger, null, 2) + '\n', 'utf8');
-      }
-
-      return toolResult({
-        ok: injRes.verification?.ok ?? true,
-        targetGilPath: absTargetGil,
-        saveRelPath: saveRel,
-        outputGilPath: absOut,
-        ledgerPath,
-        report: injRes.report,
-        verification: injRes.verification,
-      });
-    }
-
-    if (name === 'app_gil_export_readonly_context') {
-      const info = getActiveWorkspaceInfo();
-      const absGil = isAbsolute(args.gilPath) ? resolve(args.gilPath) : resolve(info.workspace, args.gilPath);
-      if (!existsSync(absGil)) throw new Error(`.gil file not found: ${absGil}`);
-      const stem = basename(absGil, extname(absGil)).replace(/[\\/:*?"<>|]/g, '-');
-      const outDir = resolve(info.workspace, 'gil-context');
-      const exported = exportGilReadonlyContext(absGil, {
-        jsonOutPath: resolve(outDir, `${stem}.readonly-context.json`),
-        luaOutPath: resolve(outDir, `${stem}.stage-ref.lua`),
-      });
-      return toolResult({
-        ok: true,
-        gilPath: absGil,
-        writtenJsonPath: exported.writtenJsonPath,
-        writtenLuaPath: exported.writtenLuaPath,
-        jsonRelPath: normalizeRelativeArg(info.workspace, exported.writtenJsonPath),
-        luaRelPath: normalizeRelativeArg(info.workspace, exported.writtenLuaPath),
-        summary: exported.context.summary,
-      });
+    const appResult = await handleAppToolCall(name, args, {
+      dataDir,
+      getActiveWorkspaceInfo,
+      getProxyOrigin,
+      getBackendForWorkspace,
+      normalizeRelativeArg,
+      scanPendingGuidLedger,
+      toolResult,
+      computeUiInjectDiff: computeGilUiInjectDiff,
+    });
+    if (appResult !== null) {
+      return appResult;
     }
 
     if (name === 'qxqy_gil_readonly_context') {
@@ -1063,6 +475,20 @@ async function handleRpc(req) {
         jsonOutPath: jsonOut,
         luaOutPath: luaOut,
       });
+      let luaAudit = null;
+      if (args.auditLua || args.savePath || args.luaDir) {
+        const absSave = args.savePath
+          ? (isAbsolute(args.savePath) ? resolve(args.savePath) : resolve(info.workspace, args.savePath))
+          : null;
+        const absLuaDir = args.luaDir
+          ? (isAbsolute(args.luaDir) ? resolve(args.luaDir) : resolve(info.workspace, args.luaDir))
+          : null;
+        luaAudit = auditGilLuaReferences(absGil, {
+          savePath: absSave,
+          luaDir: absLuaDir,
+          includeGilEmbeddedScripts: !absSave && !absLuaDir,
+        });
+      }
       return toolResult({
         ok: true,
         gilPath: absGil,
@@ -1070,6 +496,7 @@ async function handleRpc(req) {
         writtenLuaPath: exported.writtenLuaPath,
         context: exported.context,
         ...(args.includeLuaTemplate !== false ? { luaTemplate: exported.luaTemplate } : {}),
+        ...(luaAudit ? { luaAudit } : {}),
       });
     }
 

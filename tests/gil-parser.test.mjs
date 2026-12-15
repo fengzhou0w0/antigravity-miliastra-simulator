@@ -13,6 +13,7 @@ import {
   GIL_SCRIPT_GUID_MAX,
   GIL_SCRIPT_GUID_MIN,
   WIRE_TYPE,
+  auditLuaAgainstReadonlyContext,
   buildGiaFromGilUnits,
   buildGuidRemapLedger,
   buildSimulatorBridgeManifest,
@@ -1549,4 +1550,52 @@ test('12. Read-only .gil server custom variables, signals, localization, global 
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('13. Static Lua audit catches misspelled serverGet/serverSend names against gil-context', () => {
+  const readonlyCtx = {
+    customVariables: { uniqueNames: ['player_gold', 'stage_title', 'round_index'] },
+    signals: { uniqueNames: ['SIG_OPEN_SHOP', 'SIG_BUY_ITEM'] },
+  };
+  const sampleLua = [
+    '-- serverGet("ignored_comment_var")',
+    '--[[',
+    '  serverSend("IGNORED_BLOCK_SIGNAL")',
+    ']]',
+    'local gold = serverGet("player_gold")',
+    'local badVar = serverGet("player_glod")',
+    'local dyn = serverGet(dynamicKey)',
+    'serverSend("SIG_OPEN_SHOP", { id = 1 })',
+    'serverSend("SIG_OPNE_SHOP", { id = 2 })',
+    'game.GetCustomVariable(self, "stage_title")',
+    'game.SendSignal("SIG_BUY_ITME")',
+  ].join('\n');
+
+  const report = auditLuaAgainstReadonlyContext(
+    [{ path: 'lua/shop.lua', source: sampleLua }],
+    readonlyCtx
+  );
+
+  assert.equal(report.ok, false);
+  assert.equal(report.summary.filesScanned, 1);
+  assert.equal(report.summary.totalStaticReferences, 6);
+  assert.equal(report.summary.dynamicReferenceCount, 1);
+  assert.equal(report.summary.issueCount, 3);
+  assert.deepEqual(report.summary.matchedVariables, ['player_gold', 'stage_title']);
+  assert.deepEqual(report.summary.matchedSignals, ['SIG_OPEN_SHOP']);
+
+  const badVarIssue = report.issues.find(i => i.name === 'player_glod');
+  assert.ok(badVarIssue);
+  assert.equal(badVarIssue.line, 6);
+  assert.equal(badVarIssue.code, 'UNKNOWN_SERVER_VARIABLE');
+  assert.ok(badVarIssue.suggestions.includes('player_gold'));
+
+  const badSig1 = report.issues.find(i => i.name === 'SIG_OPNE_SHOP');
+  assert.ok(badSig1);
+  assert.equal(badSig1.line, 9);
+  assert.ok(badSig1.suggestions.includes('SIG_OPEN_SHOP'));
+
+  const badSig2 = report.issues.find(i => i.name === 'SIG_BUY_ITME');
+  assert.ok(badSig2);
+  assert.ok(badSig2.suggestions.includes('SIG_BUY_ITEM'));
 });

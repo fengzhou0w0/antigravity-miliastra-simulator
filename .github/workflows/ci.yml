@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        node: [22]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Install pinned upstream runtime packages
+        shell: bash
+        run: |
+          SPECS="$(node ./lib/runtime-lock.mjs --specs)"
+          echo "Installing pinned runtime packages: $SPECS"
+          npm install -g $SPECS
+
+      - name: Verify runtime lock compatibility
+        run: node ./lib/runtime-lock.mjs --check --strict
+
+      - name: Run unit & integration test suite
+        run: npm test
+
+      - name: Run real .gil regression harness (auto-skips when external corpus absent)
+        run: npm run test:real-gil
