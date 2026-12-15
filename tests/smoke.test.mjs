@@ -378,6 +378,8 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.ok(appHtml.includes('inject-diff-preview'), 'MCP App must include UI tree diff preview container');
     assert.ok(appHtml.includes('btn-stage-inject'), 'MCP App must include stage-and-preview button');
     assert.ok(appHtml.includes('btn-export-gil'), 'MCP App must include export .gil button');
+    assert.ok(appHtml.includes('instance-select'), 'MCP App must include simulator instance switcher');
+    assert.ok(appHtml.includes('btn-copy-gil-name'), 'MCP App must include copy original .gil filename button');
 
     // Open project in wsA
     const openA = await rpc('tools/call', { name: 'qxqy_project_open', arguments: {} });
@@ -608,6 +610,41 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     });
     assert.ok(!ledgerRes.isError && Array.isArray(ledgerRes.structuredContent.ledgers));
 
+    // Verify multi-instance isolation: create custom instance, set its own .gil dir, switch back to default -> untouched
+    const inst2Dir = join(tmp, 'inst2-gils');
+    mkdirSync(inst2Dir, { recursive: true });
+    writeFileSync(join(inst2Dir, 'inst2-only.gil'), minimalGil);
+
+    const createInstRes = await rpc('tools/call', {
+      name: 'app_gil_workbench',
+      arguments: { action: 'create_instance', instanceName: '测试实例2' },
+    });
+    assert.ok(!createInstRes.isError, `create_instance failed: ${JSON.stringify(createInstRes)}`);
+    const inst2Id = createInstRes.structuredContent.activeInstanceId;
+    assert.notEqual(inst2Id, 'default');
+    assert.equal(createInstRes.structuredContent.instances.length, 2);
+    assert.notEqual(createInstRes.structuredContent.activeWorkspace, wsA, 'custom instance must have isolated workspace');
+
+    const inst2SetDir = await rpc('tools/call', {
+      name: 'app_gil_workbench',
+      arguments: { action: 'set_dir', dirPath: inst2Dir },
+    });
+    assert.equal(inst2SetDir.structuredContent.targetGil?.fileName, 'inst2-only.gil');
+
+    // Switch back to default instance -> must still point to extGilDir, completely unaffected by inst2
+    const switchBackRes = await rpc('tools/call', {
+      name: 'app_gil_workbench',
+      arguments: { action: 'switch_instance', instanceId: 'default' },
+    });
+    assert.equal(switchBackRes.structuredContent.activeInstanceId, 'default');
+    assert.equal(switchBackRes.structuredContent.activeGilDir, extGilDir);
+
+    const delInstRes = await rpc('tools/call', {
+      name: 'app_gil_workbench',
+      arguments: { action: 'delete_instance', instanceId: inst2Id },
+    });
+    assert.equal(delInstRes.structuredContent.instances.length, 1);
+
     // Verify qxqy_gil_readonly_context MCP tool
     const readonlyRes = await rpc('tools/call', {
       name: 'qxqy_gil_readonly_context',
@@ -663,7 +700,48 @@ test('4. Live Sidecar Loopback Proxy strips frame-ancestors CSP and blocks non-l
     const editorRes = await httpGet(proxyPort, '/editor');
     assert.equal(editorRes.status, 200);
     const csp = String(editorRes.headers['content-security-policy'] || '');
-    assert.ok(!/frame-ancestors\s+'none'/i.test(csp), `CSP must strip frame-ancestors 'none', got: ${csp}`);
+    assert.ok(!/frame-ancestors/i.test(csp), `CSP must strip all frame-ancestors directives, got: ${csp}`);
+    assert.ok(editorRes.body.includes('/__qxqy_download_shim.js'), '/editor HTML must inject same-origin download shim');
+
+    const playRes = await httpGet(proxyPort, '/editor/play');
+    const playCsp = String(playRes.headers['content-security-policy'] || '');
+    assert.ok(!/frame-ancestors/i.test(playCsp), `Play CSP must strip frame-ancestors 'self', got: ${playCsp}`);
+
+    const shimRes = await httpGet(proxyPort, '/__qxqy_download_shim.js');
+    assert.equal(shimRes.status, 200);
+    assert.ok(shimRes.body.includes('__qxqy_proxy_save_download'));
+
+    // Verify proxied download endpoint saves .gia to <activeWorkspace>/exports/
+    const postPayload = JSON.stringify({
+      filename: 'test-export.gia',
+      base64: Buffer.from('FAKE_GIA_BYTES', 'utf8').toString('base64'),
+    });
+    const saveRes = await new Promise((resolveReq, rejectReq) => {
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port: proxyPort,
+          path: '/__qxqy_proxy_save_download',
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'content-length': Buffer.byteLength(postPayload),
+          },
+        },
+        res => {
+          let body = '';
+          res.setEncoding('utf8');
+          res.on('data', c => { body += c; });
+          res.on('end', () => resolveReq({ status: res.statusCode, body: JSON.parse(body) }));
+        }
+      );
+      req.on('error', rejectReq);
+      req.write(postPayload);
+      req.end();
+    });
+    assert.equal(saveRes.status, 200);
+    assert.equal(saveRes.body.ok, true);
+    assert.ok(existsSync(join(ws, 'exports', 'test-export.gia')), 'proxied download must write .gia to workspace/exports');
 
     const forbidden = await httpGet(proxyPort, '/health', { host: 'evil.example.com' });
     assert.equal(forbidden.status, 403, 'Non-loopback Host header must be rejected');
