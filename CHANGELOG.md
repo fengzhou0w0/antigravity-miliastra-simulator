@@ -4,6 +4,39 @@ All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliast
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-15
+
+### Added
+- **Upstream Runtime Version Lock & Compatibility Check (`RUNTIME_LOCK.json`, `lib/runtime-lock.mjs`)**:
+  - Pinned verified upstream simulator runtimes (`beyond-simulator-mcp@0.7.2`, `beyond-simulator-web@0.7.2`, compatible range `>=0.7.0 <0.8.0`).
+  - Updated `scripts/install.ps1` and `scripts/install.sh` to install pinned runtime versions from `RUNTIME_LOCK.json` and verify compatibility automatically.
+  - Integrated `runtimeCompatibility` reporting and mismatch warnings into `qxqy_workspace_status`.
+- **Real 7.2.0 `.gil` Lossless Regression Suite (`tests/real-gil-regression.test.mjs`, `npm run test:real-gil`)**:
+  - Added external-corpus regression harness (`QXQY_REAL_GIL_DIR`) verifying `parseGil`, byte-identical no-op `patchGil` repacking, `extractGilReadonlyContext`, `catalogGilUiUnits`, and full `extractGilUiBundle` → `injectGiaIntoGil(mode=replace)` roundtrips across real 7.2.0 `.gil` archives (verified on 16 real archives / 69.22 MB).
+- **Static Lua `serverGet` / `serverSend` Reconciliation (`lib/gil-parser/lua-readonly-audit.mjs`)**:
+  - Added comment-aware static auditor checking `serverGet`, `serverSend`, `game.Get*CustomVariable`, and `game.Send*Signal` literals against `.gil` read-only custom variable & signal tables with Levenshtein typo suggestions.
+  - Exposed via `npm run gil-parse -- audit-lua` and `qxqy_gil_readonly_context(auditLua: true)`.
+- **Workbench UI Tree Diff Preview (`lib/gil-parser/gia-diff.mjs`, `lib/gil-workbench/studio-app-html.mjs`)**:
+  - Added `computeGilUiInjectDiff()` computing before/after added, modified, and removed UI widgets, script updates, and GUID remaps.
+  - Upgraded the right-hand `.gil` workbench injection flow to preview the full UI tree diff in `dryRun` mode and require explicit confirmation before writing the new `.gil` file to disk.
+- **GitHub Actions CI & Local Dev Log (`.github/workflows/ci.yml`, `docs/dev-log.md`)**:
+  - Added cross-platform CI matrix covering `windows-latest` and `ubuntu-latest` on Node.js 22.
+  - Established `docs/dev-log.md` to track cross-session engineering decisions and verification baselines.
+
+### Fixed
+- **Gate D Recursive Archive Detection (`scripts/qxqy-hook-engine.mjs`, `bin/mcp-workspace-router.mjs`)**:
+  - Upgraded `detectProjectState()` and `scanPendingGuidLedger()` to recursively scan nested subdirectories (including `gil-extracted/<name>/*.save.json`) and explicit `savePath`/`sourcePath` arguments so unacknowledged `controlGuidChanges` cannot slip past Gate D.
+- **Blind Playtest Lock Lifecycle (`scripts/qxqy-hook-engine.mjs`)**:
+  - Added configurable TTL (`QXQY_BLIND_TTL_MS`, default 30 min) with automatic expired-entry pruning, automatic release on `Stop`, explicit `[QXQY_BLIND_PLAYTEST_UNLOCK]` tag & `--clear-blind` CLI cleanup, and automatic removal of empty `blind_sessions.json`.
+- **Hook Overhead Reduction (`scripts/qxqy-hook-engine.mjs`)**:
+  - Eliminated redundant `workspaces.json` writes during `PreToolUse` and added an O(1) fast-path for non-MCP local tools (`read_file`, `edit_file`, `write_file`, `run_command`) when no active blind-playtest lock file exists.
+
+### Changed
+- **Modular Refactoring (100% Backwards-Compatible Exports)**:
+  - Split `bin/mcp-workspace-router.mjs` into `lib/router/tool-definitions.mjs` and `lib/router/app-handlers.mjs`.
+  - Split `lib/gil-parser/patch.mjs` into `lib/gil-parser/patch-verify.mjs` and `lib/gil-parser/patch-loaders.mjs`.
+  - Split `lib/gil-parser/gia-bridge.mjs` verification and diff concerns into `lib/gil-parser/gia-verify.mjs` and `lib/gil-parser/gia-diff.mjs`.
+
 ## [1.1.0] - 2026-12-15
 
 ### Added
