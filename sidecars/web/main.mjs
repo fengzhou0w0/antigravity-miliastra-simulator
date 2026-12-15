@@ -5,7 +5,7 @@ import { spawn, execFile } from 'node:child_process';
 import { createServer, request as httpRequest } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
 const dataDir = resolve(
   process.env.PLUGIN_DATA || join(homedir(), '.gemini', 'antigravity', 'plugin_data', 'miliastra-simulator')
@@ -17,8 +17,72 @@ mkdirSync(dataDir, { recursive: true });
 mkdirSync(defaultScratch, { recursive: true });
 
 const wsStateFile = join(dataDir, 'workspaces.json');
+const wbStateFile = join(dataDir, 'gil-workbench.json');
 const webInstances = new Map(); // realWsPath -> { port, proc }
 let nextBackendPort = Number(process.env.QXQY_BACKEND_BASE_PORT || 4181);
+
+const DOWNLOAD_SHIM_JS = `(function(){
+  if (window.__qxqyDownloadShimInstalled) return;
+  window.__qxqyDownloadShimInstalled = true;
+  function showToast(msg, isErr) {
+    try {
+      var el = document.getElementById('__qxqy-export-toast');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = '__qxqy-export-toast';
+        el.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:999999;max-width:460px;padding:9px 12px;border-radius:8px;font:12px/1.45 system-ui,-apple-system,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.45);word-break:break-all;transition:opacity .25s;';
+        document.body.appendChild(el);
+      }
+      el.style.background = isErr ? 'rgba(153,27,27,.95)' : 'rgba(6,95,70,.95)';
+      el.style.color = '#fff';
+      el.style.border = isErr ? '1px solid rgba(248,113,113,.6)' : '1px solid rgba(52,211,153,.6)';
+      el.textContent = msg;
+      el.style.opacity = '1';
+      clearTimeout(el.__t);
+      el.__t = setTimeout(function(){ el.style.opacity = '0'; }, 6000);
+    } catch {}
+  }
+  function bufToBase64(buf) {
+    var bytes = new Uint8Array(buf);
+    var bin = '';
+    var chunk = 0x8000;
+    for (var i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+  var origClick = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function() {
+    try {
+      var dl = this.getAttribute('download') || this.download;
+      var href = this.getAttribute('href') || this.href || '';
+      if (dl && (href.indexOf('blob:') === 0 || href.indexOf('data:') === 0)) {
+        var filename = typeof dl === 'string' && dl.trim() ? dl.trim() : 'qxqy-export.bin';
+        fetch(href)
+          .then(function(r){ return r.arrayBuffer(); })
+          .then(function(ab){
+            return fetch('/__qxqy_proxy_save_download', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ filename: filename, base64: bufToBase64(ab) })
+            });
+          })
+          .then(function(r){ return r.json(); })
+          .then(function(res){
+            if (res && res.ok) {
+              showToast('✅ 导出已自动保存至：' + (res.savedPath || res.relPath), false);
+            } else {
+              showToast('⚠️ 导出落盘失败：' + (res && res.error ? res.error : '未知错误'), true);
+            }
+          })
+          .catch(function(err){
+            showToast('⚠️ 导出落盘失败：' + (err && err.message ? err.message : String(err)), true);
+          });
+      }
+    } catch {}
+    return origClick.apply(this, arguments);
+  };
+})();`;
 
 function resolveWebEntry() {
   if (process.env.QXQY_WEB_ENTRY && existsSync(process.env.QXQY_WEB_ENTRY)) {
@@ -91,10 +155,27 @@ function waitHealth(port, timeoutMs = 8000) {
   });
 }
 
-async function ensureWebBackendForActiveWorkspace() {
+function resolveActiveInstanceWorkspace() {
+  try {
+    if (existsSync(wbStateFile)) {
+      const wb = JSON.parse(readFileSync(wbStateFile, 'utf8'));
+      const activeId = wb?.activeInstanceId;
+      if (activeId && activeId !== 'default' && Array.isArray(wb.instances)) {
+        const inst = wb.instances.find(i => i && i.id === activeId && typeof i.workspace === 'string' && i.workspace.trim());
+        if (inst) {
+          mkdirSync(inst.workspace, { recursive: true });
+          return realpathSync(inst.workspace);
+        }
+      }
+    }
+  } catch {}
   const state = readState();
   const candidate = state.activeWorkspace && existsSync(state.activeWorkspace) ? state.activeWorkspace : defaultScratch;
-  const realWs = realpathSync(candidate);
+  return realpathSync(candidate);
+}
+
+async function ensureWebBackendForActiveWorkspace() {
+  const realWs = resolveActiveInstanceWorkspace();
   const existing = webInstances.get(realWs);
   if (existing) return existing.port;
 
@@ -131,6 +212,24 @@ function isAllowedLoopbackRequest(req) {
   return true;
 }
 
+function readRequestBody(req, maxBytes = 64 * 1024 * 1024) {
+  return new Promise((resolveBody, rejectBody) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', c => {
+      total += c.length;
+      if (total > maxBytes) {
+        req.destroy();
+        rejectBody(new Error('Payload too large'));
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolveBody(Buffer.concat(chunks)));
+    req.on('error', rejectBody);
+  });
+}
+
 function createProxyServer() {
   return createServer(async (req, res) => {
     if (!isAllowedLoopbackRequest(req)) {
@@ -138,10 +237,53 @@ function createProxyServer() {
       res.end(JSON.stringify({ ok: false, error: 'Loopback access only' }));
       return;
     }
+
+    const reqPath = String(req.url || '/').split('?')[0];
+
+    // Serve same-origin download shim JS (satisfies upstream script-src 'self' CSP)
+    if (req.method === 'GET' && reqPath === '/__qxqy_download_shim.js') {
+      res.writeHead(200, {
+        'content-type': 'application/javascript; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      res.end(DOWNLOAD_SHIM_JS);
+      return;
+    }
+
+    // Receive blob/data downloads intercepted from sandboxed MCP App iframe and persist to <activeWorkspace>/exports/
+    if (req.method === 'POST' && reqPath === '/__qxqy_proxy_save_download') {
+      try {
+        const raw = await readRequestBody(req);
+        const body = JSON.parse(raw.toString('utf8'));
+        const safeName = basename(String(body?.filename || 'qxqy-export.bin'))
+          .replace(/[\\/:*?"<>|]/g, '_')
+          .trim() || 'qxqy-export.bin';
+        const dataBuf = Buffer.from(String(body?.base64 || ''), 'base64');
+        const activeWs = resolveActiveInstanceWorkspace();
+        const exportsDir = join(activeWs, 'exports');
+        mkdirSync(exportsDir, { recursive: true });
+        const savedPath = join(exportsDir, safeName);
+        writeFileSync(savedPath, dataBuf);
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({
+          ok: true,
+          savedPath,
+          relPath: `exports/${safeName}`,
+          bytes: dataBuf.length,
+        }));
+      } catch (err) {
+        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
+      }
+      return;
+    }
+
     try {
       const targetPort = await ensureWebBackendForActiveWorkspace();
       const targetHost = `127.0.0.1:${targetPort}`;
+      const isEditorHtmlReq = req.method === 'GET' && (reqPath === '/editor' || reqPath === '/editor/' || reqPath === '/editor/index.html');
       const outHeaders = { ...req.headers, host: targetHost };
+      if (isEditorHtmlReq) outHeaders['accept-encoding'] = 'identity';
       if (outHeaders.origin) outHeaders.origin = `http://${targetHost}`;
       if (outHeaders.referer) outHeaders.referer = `http://${targetHost}/editor`;
 
@@ -149,12 +291,37 @@ function createProxyServer() {
         { host: '127.0.0.1', port: targetPort, method: req.method, path: req.url, headers: outHeaders },
         upstreamRes => {
           const cleanHeaders = { ...upstreamRes.headers };
-          // Precisely strip frame-ancestors 'none' so Antigravity Aux Pane / MCP App can frame /editor
+          // Strip ALL frame-ancestors directives ('none', 'self', etc.) so Antigravity MCP App
+          // can frame /editor AND /editor's nested /editor/play iframe without cross-origin blocks.
           if (typeof cleanHeaders['content-security-policy'] === 'string') {
             cleanHeaders['content-security-policy'] = cleanHeaders['content-security-policy']
-              .replace(/;\s*frame-ancestors\s+'none'/gi, '')
-              .replace(/frame-ancestors\s+'none'\s*;?/gi, '');
+              .replace(/;\s*frame-ancestors\s+[^;]+/gi, '')
+              .replace(/frame-ancestors\s+[^;]+;?/gi, '');
           }
+          delete cleanHeaders['x-frame-options'];
+
+          const ct = String(cleanHeaders['content-type'] || '');
+          if (isEditorHtmlReq && ct.includes('text/html') && (upstreamRes.statusCode || 200) === 200) {
+            const htmlChunks = [];
+            upstreamRes.on('data', c => htmlChunks.push(c));
+            upstreamRes.on('end', () => {
+              let html = Buffer.concat(htmlChunks).toString('utf8');
+              const shimTag = '<script src="/__qxqy_download_shim.js"></script>';
+              if (!html.includes('__qxqy_download_shim.js')) {
+                html = html.includes('</body>')
+                  ? html.replace('</body>', `${shimTag}</body>`)
+                  : `${html}${shimTag}`;
+              }
+              const outBuf = Buffer.from(html, 'utf8');
+              delete cleanHeaders['content-encoding'];
+              delete cleanHeaders['transfer-encoding'];
+              cleanHeaders['content-length'] = String(outBuf.length);
+              res.writeHead(200, cleanHeaders);
+              res.end(outBuf);
+            });
+            return;
+          }
+
           res.writeHead(upstreamRes.statusCode || 502, cleanHeaders);
           upstreamRes.pipe(res);
         }
