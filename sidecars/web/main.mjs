@@ -21,6 +21,34 @@ const wbStateFile = join(dataDir, 'gil-workbench.json');
 const webInstances = new Map(); // realWsPath -> { port, proc }
 let nextBackendPort = Number(process.env.QXQY_BACKEND_BASE_PORT || 4181);
 
+const SESSION_SHIM_JS = `(function(){
+  try {
+    var KEY = 'qxqy-editor-session';
+    var VALID = /^[a-zA-Z0-9_-]{1,100}$/;
+    var params = new URLSearchParams(location.search);
+    var qsSid = params.get('sessionId');
+    if (qsSid && VALID.test(qsSid)) {
+      sessionStorage.setItem(KEY, qsSid);
+    }
+    if (location.pathname === '/editor/play') {
+      var hashSid = '';
+      try { hashSid = decodeURIComponent(location.hash.slice(1)); } catch {}
+      if (hashSid && VALID.test(hashSid)) {
+        sessionStorage.setItem(KEY, hashSid);
+      } else {
+        var stored = (qsSid && VALID.test(qsSid)) ? qsSid : sessionStorage.getItem(KEY);
+        if (!stored || !VALID.test(stored)) {
+          var bytes = new Uint8Array(16);
+          crypto.getRandomValues(bytes);
+          stored = Array.from(bytes, function(b){ return b.toString(16).padStart(2, '0'); }).join('');
+          sessionStorage.setItem(KEY, stored);
+        }
+        history.replaceState(null, '', location.pathname + location.search + '#' + encodeURIComponent(stored));
+      }
+    }
+  } catch {}
+})();`;
+
 const DOWNLOAD_SHIM_JS = `(function(){
   if (window.__qxqyDownloadShimInstalled) return;
   window.__qxqyDownloadShimInstalled = true;
@@ -296,6 +324,16 @@ function createProxyServer() {
 
     const reqPath = String(req.url || '/').split('?')[0];
 
+    // Serve same-origin session sync shim JS (runs in <head> before editor.js / play.js)
+    if (req.method === 'GET' && reqPath === '/__qxqy_session_shim.js') {
+      res.writeHead(200, {
+        'content-type': 'application/javascript; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      res.end(SESSION_SHIM_JS);
+      return;
+    }
+
     // Serve same-origin download shim JS (satisfies upstream script-src 'self' CSP)
     if (req.method === 'GET' && reqPath === '/__qxqy_download_shim.js') {
       res.writeHead(200, {
@@ -353,8 +391,10 @@ function createProxyServer() {
       const targetPort = await ensureWebBackendForActiveWorkspace();
       const targetHost = `127.0.0.1:${targetPort}`;
       const isEditorHtmlReq = req.method === 'GET' && (reqPath === '/editor' || reqPath === '/editor/' || reqPath === '/editor/index.html');
+      const isPlayHtmlReq = req.method === 'GET' && (reqPath === '/editor/play' || reqPath === '/editor/play/');
+      const shouldInjectHtml = isEditorHtmlReq || isPlayHtmlReq;
       const outHeaders = { ...req.headers, host: targetHost };
-      if (isEditorHtmlReq) outHeaders['accept-encoding'] = 'identity';
+      if (shouldInjectHtml) outHeaders['accept-encoding'] = 'identity';
       if (outHeaders.origin) outHeaders.origin = `http://${targetHost}`;
       if (outHeaders.referer) outHeaders.referer = `http://${targetHost}/editor`;
 
@@ -372,16 +412,24 @@ function createProxyServer() {
           delete cleanHeaders['x-frame-options'];
 
           const ct = String(cleanHeaders['content-type'] || '');
-          if (isEditorHtmlReq && ct.includes('text/html') && (upstreamRes.statusCode || 200) === 200) {
+          if (shouldInjectHtml && ct.includes('text/html') && (upstreamRes.statusCode || 200) === 200) {
             const htmlChunks = [];
             upstreamRes.on('data', c => htmlChunks.push(c));
             upstreamRes.on('end', () => {
               let html = Buffer.concat(htmlChunks).toString('utf8');
-              const shimTag = '<script src="/__qxqy_download_shim.js"></script>';
-              if (!html.includes('__qxqy_download_shim.js')) {
-                html = html.includes('</body>')
-                  ? html.replace('</body>', `${shimTag}</body>`)
-                  : `${html}${shimTag}`;
+              const sessionShimTag = '<script src="/__qxqy_session_shim.js"></script>';
+              if (!html.includes('__qxqy_session_shim.js')) {
+                html = html.includes('</head>')
+                  ? html.replace('</head>', `${sessionShimTag}</head>`)
+                  : `${sessionShimTag}${html}`;
+              }
+              if (isEditorHtmlReq) {
+                const shimTag = '<script src="/__qxqy_download_shim.js"></script>';
+                if (!html.includes('__qxqy_download_shim.js')) {
+                  html = html.includes('</body>')
+                    ? html.replace('</body>', `${shimTag}</body>`)
+                    : `${html}${shimTag}`;
+                }
               }
               const outBuf = Buffer.from(html, 'utf8');
               delete cleanHeaders['content-encoding'];

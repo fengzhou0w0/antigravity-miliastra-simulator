@@ -737,11 +737,17 @@ test('4. Live Sidecar Loopback Proxy strips frame-ancestors CSP and blocks non-l
     assert.equal(editorRes.status, 200);
     const csp = String(editorRes.headers['content-security-policy'] || '');
     assert.ok(!/frame-ancestors/i.test(csp), `CSP must strip all frame-ancestors directives, got: ${csp}`);
+    assert.ok(editorRes.body.includes('/__qxqy_session_shim.js'), '/editor HTML must inject same-origin session shim');
     assert.ok(editorRes.body.includes('/__qxqy_download_shim.js'), '/editor HTML must inject same-origin download shim');
 
     const playRes = await httpGet(proxyPort, '/editor/play');
     const playCsp = String(playRes.headers['content-security-policy'] || '');
     assert.ok(!/frame-ancestors/i.test(playCsp), `Play CSP must strip frame-ancestors 'self', got: ${playCsp}`);
+    assert.ok(playRes.body.includes('/__qxqy_session_shim.js'), '/editor/play HTML must inject same-origin session shim');
+
+    const sessionShimRes = await httpGet(proxyPort, '/__qxqy_session_shim.js');
+    assert.equal(sessionShimRes.status, 200);
+    assert.ok(sessionShimRes.body.includes('qxqy-editor-session'));
 
     const shimRes = await httpGet(proxyPort, '/__qxqy_download_shim.js');
     assert.equal(shimRes.status, 200);
