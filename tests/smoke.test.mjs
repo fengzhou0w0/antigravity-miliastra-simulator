@@ -359,15 +359,23 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.ok(names.includes('qxqy_gil_inject_ui'), 'must expose qxqy_gil_inject_ui');
     assert.ok(names.includes('qxqy_gil_readonly_context'), 'must expose qxqy_gil_readonly_context');
     assert.ok(names.includes('app_gil_workbench_state'), 'must expose app_gil_workbench_state');
+    assert.ok(names.includes('app_gil_set_dir'), 'must expose app_gil_set_dir');
 
     const resRead = await rpc('resources/read', { uri: 'ui://miliastra-simulator/studio.html' });
     assert.equal(resRead.contents[0].mimeType, 'text/html;profile=mcp-app');
-    assert.ok(resRead.contents[0].text.includes('一键推送 GUID 账本给 AI'));
-    assert.ok(resRead.contents[0].text.includes('gil-drawer'), 'MCP App must include visual .gil workbench drawer');
-    assert.ok(resRead.contents[0].text.includes('app_gil_extract_and_open'), 'MCP App must wire one-click extract');
-    assert.ok(resRead.contents[0].text.includes('app_gil_inject_current'), 'MCP App must wire one-click inject');
-    assert.ok(resRead.contents[0].text.includes('inject-diff-preview'), 'MCP App must include UI tree diff preview container');
-    assert.ok(resRead.contents[0].text.includes('btn-confirm-inject-write'), 'MCP App must require confirmation before writing');
+    const appHtml = resRead.contents[0].text;
+    assert.ok(appHtml.includes('一键推送 GUID 账本给 AI'));
+    assert.ok(appHtml.includes('gil-drawer'), 'MCP App must include visual .gil workbench drawer');
+    assert.ok(appHtml.includes('gil-dir-select'), 'MCP App must include .gil folder directory selector');
+    assert.ok(appHtml.includes('gil-history-panel'), 'MCP App must include collapsible directory/file history panel');
+    assert.ok(
+      appHtml.indexOf('可视化提取（.gil → 模拟器）') < appHtml.indexOf('当前编辑内容溯源 &amp; 置入回写'),
+      'Extract card must appear before Provenance & Inject card'
+    );
+    assert.ok(appHtml.includes('app_gil_extract_and_open'), 'MCP App must wire one-click extract');
+    assert.ok(appHtml.includes('app_gil_inject_current'), 'MCP App must wire one-click inject');
+    assert.ok(appHtml.includes('inject-diff-preview'), 'MCP App must include UI tree diff preview container');
+    assert.ok(appHtml.includes('btn-confirm-inject-write'), 'MCP App must require confirmation before writing');
 
     // Open project in wsA
     const openA = await rpc('tools/call', { name: 'qxqy_project_open', arguments: {} });
@@ -508,6 +516,59 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.equal(existsSync(diffOutPath), false, 'dryRun must not write output .gil to disk');
     assert.ok(dryRunRes.structuredContent.uiDiff?.summary, 'dryRun must return structured uiDiff.summary');
     assert.ok(dryRunRes.structuredContent.uiDiff.summary.addedCount >= 1, 'uiDiff must show added widgets');
+
+    // Verify directory attachment (app_gil_set_dir) + per-directory import/process/export history
+    const extGilDir = join(tmp, 'external-gil-folder');
+    mkdirSync(extGilDir, { recursive: true });
+    const extGilA = join(extGilDir, 'alpha.gil');
+    const extGilB = join(extGilDir, 'beta.gil');
+    writeFileSync(extGilA, minimalGil);
+    writeFileSync(extGilB, readFileSync(injRes.structuredContent.outputGilPath));
+
+    const setDirRes = await rpc('tools/call', {
+      name: 'app_gil_set_dir',
+      arguments: { dirPath: extGilDir },
+    });
+    assert.ok(!setDirRes.isError, `app_gil_set_dir failed: ${JSON.stringify(setDirRes)}`);
+    assert.equal(setDirRes.structuredContent.activeGilDir, extGilDir);
+    assert.equal(setDirRes.structuredContent.availableGils.length, 2, 'must list all .gil files inside attached directory');
+    assert.ok(
+      setDirRes.structuredContent.history.some(h => h.dirPath === extGilDir && h.counts.import >= 1),
+      'directory history must record attached directory and import action'
+    );
+
+    // Export readonly context on alpha.gil -> records 'process' action in external-gil-folder history
+    const exportRoRes = await rpc('tools/call', {
+      name: 'app_gil_export_readonly_context',
+      arguments: { gilPath: extGilA },
+    });
+    assert.equal(exportRoRes.structuredContent.ok, true);
+
+    // Real write via app_gil_inject_current -> records 'export' action in external-gil-folder history
+    const realOutPath = join(extGilDir, 'alpha.exported.gil');
+    const realInjectRes = await rpc('tools/call', {
+      name: 'app_gil_inject_current',
+      arguments: {
+        targetGilPath: extGilA,
+        saveRelPath: extRes.structuredContent.saveRelPath,
+        outputGilPath: realOutPath,
+        dryRun: false,
+      },
+    });
+    assert.ok(!realInjectRes.isError, `app_gil_inject_current real write failed: ${JSON.stringify(realInjectRes)}`);
+    assert.ok(existsSync(realOutPath), 'real inject must write output .gil');
+
+    const wbWithHistory = await rpc('tools/call', {
+      name: 'app_gil_workbench_state',
+      arguments: {},
+    });
+    const extDirHist = wbWithHistory.structuredContent.history.find(h => h.dirPath === extGilDir);
+    assert.ok(extDirHist, 'history must include external-gil-folder');
+    assert.ok(extDirHist.counts.import >= 1, 'history must count import');
+    assert.ok(extDirHist.counts.process >= 1, 'history must count process');
+    assert.ok(extDirHist.counts.export >= 1, 'history must count export');
+    const alphaRec = extDirHist.files.find(f => f.fileName === 'alpha.gil');
+    assert.ok(alphaRec && alphaRec.types.includes('import') && alphaRec.types.includes('process') && alphaRec.types.includes('export'));
 
     // Verify qxqy_gil_readonly_context MCP tool
     const readonlyRes = await rpc('tools/call', {
