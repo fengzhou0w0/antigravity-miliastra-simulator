@@ -1764,27 +1764,51 @@ test('14. Play-ready .gil -> simulator extraction: require closure, default_impo
     // Paths keep original relPath without 'lua/' prefix so default_import_file/... works directly
     const scriptPaths = saveObj.assets.scripts.map(s => s.path).sort();
     assert.deepEqual(scriptPaths, ['helper.lua', 'main.lua', 'sub/util.lua']);
-    // Both server containers are preserved (second merged into server root children)
+    // Both server containers are preserved (second merged into server root children) & forceShowCursor enabled
     assert.equal(saveObj.assets.server.root.name, '容器A');
-    assert.ok(saveObj.assets.server.root.children.some(c => c.name === 'RootA'));
-    assert.ok(saveObj.assets.server.root.children.some(c => c.name === '容器B' && c.kind === 'container'));
+    assert.ok(saveObj.assets.server.root.children.some(c => c.name === 'RootA' && c.showCursor === true));
+    assert.ok(saveObj.assets.server.root.children.some(c => c.name === '容器B' && c.kind === 'container' && c.showCursor === true));
     // serverLogic is populated from Lua GetCustomVariable / SendClientScriptSignal
     assert.equal(saveObj.serverLogic.version, 1);
     assert.ok(saveObj.serverLogic.rules.some(r => r.event === 'entityCreated' && r.entityType === 'Level'));
     assert.ok(saveObj.serverLogic.rules.some(r => r.event === 'entityCreated' && r.entityType === 'PlayerSelf'));
     assert.ok(saveObj.serverLogic.rules.some(r => r.event === 'signal' && r.signalName === 'OnDiceRoll'));
 
-    // 14d. Reversible simulator imageType compat shim round-trips losslessly
+    // 14d. Reversible simulator compat shims (inline/semicolon imageType + numeric alignment) round-trip losslessly
     const sampleImageLua = [
       '    c.imageType = mode',
       '    u.i.imageType = Enum.ImageType.Basic -- inline comment',
+      '    d.c.imageType=Enum.ImageType.Basic;d.root:SetLocalScale(1,1,1)',
+      "    if ok then fill:SetImage(Enum.ImageSource.StaticReference,id);fill.imageType=Enum.ImageType.Basic end",
+      '    ctrl.horizontalAlignment = 1',
+      '    ctrl.verticalAlignment = 2',
       '    -- c.imageType = commented_out',
     ].join('\n');
     const shimmed = applySimulatorLuaCompatShim(sampleImageLua);
-    assert.equal(shimmed.count, 2);
+    assert.equal(shimmed.count, 6);
     assert.ok(shimmed.source.includes('pcall(function() c.imageType = mode end) --[[qxqy-sim-compat]]'));
     assert.ok(shimmed.source.includes('pcall(function() u.i.imageType = Enum.ImageType.Basic end) --[[qxqy-sim-compat]] -- inline comment'));
+    assert.ok(shimmed.source.includes('pcall(function() d.c.imageType=Enum.ImageType.Basic end) --[[qxqy-sim-compat]];d.root:SetLocalScale(1,1,1)'));
+    assert.ok(shimmed.source.includes('fill:SetImage(Enum.ImageSource.StaticReference,id);pcall(function() fill.imageType=Enum.ImageType.Basic end) --[[qxqy-sim-compat]] end'));
+    assert.ok(shimmed.source.includes('ctrl.horizontalAlignment = Enum.TextHorizontalAlignment.Middle--[[qxqy-sim-compat:1]]'));
+    assert.ok(shimmed.source.includes('ctrl.verticalAlignment = Enum.TextVerticalAlignment.Bottom--[[qxqy-sim-compat:2]]'));
     assert.equal(stripSimulatorLuaCompatShim(shimmed.source), sampleImageLua);
+
+    // 14e. Server custom variable types normalize GUID -> Guid and drop unsupported types (e.g. Faction)
+    const slNormalized = buildServerLogicFromGilContext({
+      customVariables: {
+        summary: [
+          { name: 'TargetGuid', varTypeName: 'GUID', owners: [{ ownerName: '关卡', defaultValue: 123 }] },
+          { name: 'GuidArr', varTypeName: 'GUIDList', owners: [{ ownerName: '关卡', defaultValue: null }] },
+          { name: 'Camp', varTypeName: 'Faction', owners: [{ ownerName: '关卡', defaultValue: 1 }] },
+        ],
+      },
+      signals: { entries: [] },
+    }, []);
+    const initActions = slNormalized.rules.find(r => r.id === 'gil-init-level')?.actions || [];
+    assert.equal(initActions.find(a => a.name === 'TargetGuid')?.variableType, 'Guid');
+    assert.equal(initActions.find(a => a.name === 'GuidArr')?.variableType, 'GuidList');
+    assert.equal(initActions.find(a => a.name === 'Camp')?.variableType, undefined);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
