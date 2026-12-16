@@ -2,6 +2,22 @@
 
 All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliastra-simulator`) will be documented in this file.
 
+## [1.3.2] - 2026-12-16
+
+### Added
+- **New Sparse Blank `.gil` Format Support (`lib/gil-parser/gil.mjs`, `gia-bridge.mjs`, `cli.mjs`, `index.mjs`)**:
+  - Recognized `f34` (`ArchiveFormatFlag`) and exposed `schemaVersion`, `archiveFormatFlag`, and `isSparseArchive` in `parseGil` / `buildSimulatorBridgeManifest` / `cli.mjs inspect`.
+  - Added `buildDefaultBuiltinLayoutWidget` (byte-identical to real `.gil` `1073741825`「默认布局」) so `injectGiaIntoGil` automatically synthesizes a standard default HUD layout root when injecting server UI containers into newly exported blank sparse `.gil` archives that omit `f9` / `f50`.
+
+### Changed
+- **Upstream Runtime Upgrade (`RUNTIME_LOCK.json`, `scripts/qxqy-hook-engine.mjs`)**:
+  - Upgraded pinned upstream simulator packages to `beyond-simulator-mcp@1.0.1` and `beyond-simulator-web@1.0.2` (`compatibleRange: >=1.0.0 <2.0.0`).
+  - Added newly introduced `1.0.1` tools (`qxqy_studio_import`, `qxqy_server_logic_*`) to Gate B in `qxqy-hook-engine.mjs`.
+
+### Fixed
+- **Reset Instance Clears Write-Back & Export Panel (`lib/gil-workbench/studio-app-html.mjs`)**:
+  - Fixed `applyInstanceSwitchState(..., true)` so clicking **初始化实例** now fully resets the right-hand **回写与导出（模拟器 → .gil）** panel (`saveSelect`, `provenanceBox`, `intentPill`, `guidWarningBox`, `injectOutName`, `injectCalMode`, `chkForceGuid`, `injectDiffPreview`, `injectResult`, `extractResult`, and export button states) back to a clean blank state.
+
 ## [1.3.1] - 2026-12-16
 
 ### Changed
