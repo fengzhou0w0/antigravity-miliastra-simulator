@@ -17,6 +17,27 @@
 
 ---
 
+## 2026-12-16 — v1.4.0：对齐上游 1.0.x 全面扩展 `.gil` ↔ 模拟器转换能力与 README 同步
+
+### 已完成变更
+1. **`.gil` 只读上下文深度解析 (`lib/gil-parser/readonly-context.mjs`, `index.mjs`)**：
+   - 增强 `decodeCustomVarDefaultPreview`，支持解码 `Vector3`、各类列表默认值（`IntList`/`FloatList`/`StringList`/`BoolList`/`Vector3List`/`GuidList`/`FactionList` 等）与 `Dict` 键值类型探测。
+   - 新增 `parseGilLevelSettings(f11Bytes)` 解析顶层 `f11` 关卡人数（1–16）与阵营计数。
+2. **上游 1.0.x `serverLogic` 全量转换 (`lib/gil-parser/save-bridge.mjs`)**：
+   - 将 `buildServerLogicFromGilContext` 升级为完整 1.0.x 规范：正式生成 `serverLogic.variables.defs`（覆盖全部 23 种类型含 `Faction`/`FactionList`/`StructList`/`Dict`，严格执行 Int32 钳制与 1000B UTF-8 截断）、`serverLogic.signalSchemas`（18 种合法参数类型 + 纯数字参数名清洗）与 1–16 人 `serverLogic.playerCount`。
+   - 新增玩家保留变量名保护（避让 `1_chip_1`–`10_chip_1` 与 `2_mirror_1` 并自动生成最小 `saveStructs`/`saveTemplates` 或 `mirrorCenter` 脚手架），信号桩补齐 `entityType: 'PlayerSelf'` 与具名 `fromSignalParam`。
+3. **UI 控件转换对齐上游 1.0.x `gia/codec.js` (`lib/gil-parser/save-bridge.mjs`)**：
+   - 模板引用 `reference` 原生 7 字节 `WrapperGuid`（`f501`）直接解码为可编辑 GUID 字符串 `referencedPrefabId` 与 `giaRaw.templateRefSlot`（不写只读 `templateRefSlotBase64`）。
+   - 对齐 `animation`（字符串 `animationId` + `'AboveAllControls' | 'BelowAllControls'`）与 `fullscreen`（`animationId`）；修复 `decodeRectTransform` 存在子消息时的零值省略偏差。
+4. **CLI/MCP 透传与文档更新 (`cli.mjs`, `tool-definitions.mjs`, `mcp-workspace-router.mjs`, `app-handlers.mjs`, `README.md`, `CHANGELOG.md`, `docs/release-notes/v1.4.0.md`)**：
+   - 透传 `playerCount` / `--player-count` / `--no-server-logic`，全面更新 `README.md` 反映项目当前完整功能，并发布 `v1.4.0`。
+
+### 验证记录
+- `npm test`：20/20 全部通过（含新增第 16 组 1.0.x 转换回归套件）。
+- 通过 `scripts/install.ps1 -SkipNpmInstall -SkipUpstreamSync` 同步至本机插件目录，提交并推送 `main` 与 `v1.4.0` 标签触发自动 Release。
+
+---
+
 ## 2026-12-16 — v1.3.1：`.gil` 试玩崩溃修复、强制鼠标交互、首屏冷启动修复、原生 `aux_pane` 联动与自动 Release
 
 ### 已完成变更
