@@ -320,6 +320,10 @@ if (event === 'PreToolUse') {
     'qxqy_studio_patch',
     'qxqy_studio_play',
     'qxqy_studio_export',
+    'qxqy_studio_import',
+    'qxqy_server_logic_get',
+    'qxqy_server_logic_patch',
+    'qxqy_server_logic_test',
     'qxqy_script_sync',
   ]);
   if (

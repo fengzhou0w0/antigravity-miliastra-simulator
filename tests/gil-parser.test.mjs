@@ -1813,3 +1813,94 @@ test('14. Play-ready .gil -> simulator extraction: require closure, default_impo
     rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('15. New-format sparse blank .gil (f34=1, f41=5, no f9/f50): parse, lossless no-op, script upsert, and auto-synthesized layout GIA inject', () => {
+  // Construct an exact replica of a newly exported blank sparse .gil (78 bytes, f34=1, f41=5, no f9/f50)
+  const sparseBody = Buffer.concat([
+    encodeField(1, WIRE_TYPE.VARINT, 1073741941),
+    encodeField(2, WIRE_TYPE.LEN, '测试_存档'),
+    encodeField(34, WIRE_TYPE.VARINT, 1),
+    encodeField(39, WIRE_TYPE.VARINT, 109928997),
+    encodeField(40, WIRE_TYPE.VARINT, 1797397885),
+    encodeField(41, WIRE_TYPE.VARINT, 5),
+    encodeField(52, WIRE_TYPE.VARINT, 1073741941),
+    encodeField(53, WIRE_TYPE.VARINT, 1797397851),
+  ]);
+  const sparseGil = wrapContainer(sparseBody, { kind: CONTAINER_KIND.GIL });
+  assert.equal(sparseGil.length, 78);
+
+  // 15a. Parse metadata & format flag
+  const parsed = parseGil(sparseGil);
+  assert.equal(parsed.stageId, 1073741941);
+  assert.equal(parsed.levelName, '测试_存档');
+  assert.equal(parsed.schemaVersion, 5);
+  assert.equal(parsed.archiveFormatFlag, 1);
+  assert.equal(parsed.isSparseArchive, true);
+  assert.equal(parsed.sections.find(s => s.fieldNum === 34)?.name, 'ArchiveFormatFlag');
+  assert.equal(parsed.scripts.length, 0);
+  assert.equal(parsed.ui.widgets.length, 0);
+
+  // 15b. No-op repack is 100% byte-for-byte identical
+  const noop = patchGil(sparseGil, {}, { verify: true });
+  assert.equal(noop.verification?.ok, true);
+  assert.ok(noop.buffer.equals(sparseGil));
+
+  // 15c. Upserting a Lua script creates f50 cleanly and preserves all 8 original top fields
+  const withScript = patchGil(
+    sparseGil,
+    { scripts: [{ op: 'upsert', relPath: 'main.lua', displayName: 'main', source: 'print("ok")\n' }] },
+    { verify: true }
+  );
+  assert.equal(withScript.verification?.ok, true);
+  const parsedWithScript = parseGil(withScript.buffer);
+  assert.equal(parsedWithScript.scripts.length, 1);
+  assert.equal(parsedWithScript.scripts[0].relPath, 'main.lua');
+
+  // 15d. Injecting a .gia with a server container into a sparse blank .gil auto-synthesizes 默认布局 (1073741825)
+  const makeWidget = ({ id, name, parentId = null, children = [], kindCodes = [], rootChildRef = null }) => {
+    const parts = [encodeField(501, WIRE_TYPE.VARINT, id)];
+    if (children.length > 0) parts.push(encodeField(503, WIRE_TYPE.LEN, encodePackedVarints(children)));
+    if (parentId !== null) parts.push(encodeField(504, WIRE_TYPE.VARINT, parentId));
+    parts.push(
+      encodeField(505, WIRE_TYPE.LEN, encodeField(12, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.LEN, name)))
+    );
+    const detailParts = kindCodes.map(k => encodeField(502, WIRE_TYPE.VARINT, k));
+    if (rootChildRef !== null) {
+      detailParts.push(encodeField(73, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.VARINT, rootChildRef)));
+    }
+    parts.push(encodeField(505, WIRE_TYPE.LEN, encodeField(503, WIRE_TYPE.LEN, Buffer.concat(detailParts))));
+    return Buffer.concat(parts);
+  };
+
+  const srcLayout = makeWidget({ id: 1073741825, name: '默认布局', children: [1073741860], kindCodes: [11] });
+  const srcSc = makeWidget({ id: 1073741860, name: '新面板容器', parentId: 1073741825, kindCodes: [82], rootChildRef: 1073741861 });
+  const srcRoot = makeWidget({ id: 1073741861, name: 'PanelRoot', parentId: 1073741860, kindCodes: [91] });
+  const srcGil = wrapContainer(
+    Buffer.concat([
+      encodeField(1, WIRE_TYPE.VARINT, 1073741830),
+      encodeField(2, WIRE_TYPE.LEN, 'SourceStage'),
+      encodeField(
+        9,
+        WIRE_TYPE.LEN,
+        Buffer.concat([
+          encodeField(501, WIRE_TYPE.LEN, encodePackedVarints([1073741825])),
+          encodeField(502, WIRE_TYPE.LEN, srcLayout),
+          encodeField(502, WIRE_TYPE.LEN, srcSc),
+          encodeField(502, WIRE_TYPE.LEN, srcRoot),
+        ])
+      ),
+    ]),
+    { kind: CONTAINER_KIND.GIL }
+  );
+
+  const builtGia = buildGiaFromGilUnits(srcGil, { all: true });
+  const injected = injectGiaIntoGil(sparseGil, builtGia.giaBuffer, { mode: 'add', verify: true });
+  assert.equal(injected.verification?.ok, true);
+  assert.deepEqual(injected.report.synthesizedDefaultLayout, { id: 1073741825, name: '默认布局' });
+
+  const reparsedCatalog = catalogGilUiUnits(injected.buffer);
+  assert.equal(reparsedCatalog.defaultLayoutId, 1073741825);
+  assert.equal(reparsedCatalog.serverContainers.length, 1);
+  assert.equal(reparsedCatalog.serverContainers[0].name, '新面板容器');
+  assert.equal(reparsedCatalog.serverContainers[0].layoutParentId, 1073741825);
+});
