@@ -2,6 +2,20 @@
 
 All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliastra-simulator`) will be documented in this file.
 
+## [1.4.1] - 2026-12-16
+
+### Added
+- **Extracted Save Cleanup (`lib/router/app-handlers.mjs`, `lib/router/tool-definitions.mjs`, `lib/gil-workbench/studio-app-html.mjs`)**:
+  - Added `cleanup_extracted` action (`app_gil_workbench`) and `删此提取` / `清理旧提取` buttons next to the active save selector to safely remove accumulated `gil-extracted/` temporary directories while preserving the currently selected save and all manually saved `.save.json` files outside `gil-extracted/`.
+
+### Changed
+- **Studio Top Toolbar Declutter (`lib/gil-workbench/studio-app-html.mjs`)**:
+  - Removed the redundant brand title from the top bar, moved instance management controls into a collapsible `#inst-panel` drawer (keeping `初始化实例` on the top bar), grouped view-mode toggles into a segmented control, bounded `.gil` badge width with full-name hover tooltips, and expanded `#status-msg` to fill the space adjacent to `实时预览`.
+
+### Fixed
+- **Upstream Export Disk Persistence (`sidecars/web/main.mjs`)**:
+  - Fixed `导出落盘失败: Failed to fetch` in `DOWNLOAD_SHIM_JS` by intercepting `URL.createObjectURL` and delaying `URL.revokeObjectURL` to read directly from the cached `Blob` (and decoding `data:` URLs inline) instead of relying on an async `fetch(blob:...)` race.
+
 ## [1.4.0] - 2026-12-16
 
 ### Added

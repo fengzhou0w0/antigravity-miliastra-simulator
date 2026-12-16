@@ -401,6 +401,30 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.ok(appHtml.includes('btn-export-gil'), 'MCP App must include export .gil button');
     assert.ok(appHtml.includes('instance-select'), 'MCP App must include simulator instance switcher');
     assert.ok(appHtml.includes('btn-copy-gil-name'), 'MCP App must include copy original .gil filename button');
+    assert.ok(appHtml.includes('btn-cleanup-extracted'), 'MCP App must include cleanup extracted saves button');
+    assert.ok(appHtml.includes('btn-delete-save'), 'MCP App must include delete selected extracted save button');
+
+    // Verify cleanup_extracted removes unused gil-extracted dirs while keeping active and manual saves
+    const exKeepDir = join(wsA, 'gil-extracted', 'keep-unit');
+    const exOldDir = join(wsA, 'gil-extracted', 'old-unit');
+    mkdirSync(exKeepDir, { recursive: true });
+    mkdirSync(exOldDir, { recursive: true });
+    writeFileSync(join(exKeepDir, 'keep-ui.save.json'), JSON.stringify({ format: 'qxqy-simulator-save' }));
+    writeFileSync(join(exOldDir, 'old-ui.save.json'), JSON.stringify({ format: 'qxqy-simulator-save' }));
+    writeFileSync(join(wsA, 'manual-custom.save.json'), JSON.stringify({ format: 'qxqy-simulator-save' }));
+
+    const cleanRes = await rpc('tools/call', {
+      name: 'app_gil_workbench',
+      arguments: {
+        action: 'cleanup_extracted',
+        mode: 'all_unused',
+        keepSaveRelPath: 'gil-extracted/keep-unit/keep-ui.save.json',
+      },
+    });
+    assert.equal(cleanRes.structuredContent.removedCount, 1);
+    assert.equal(existsSync(exOldDir), false, 'unused gil-extracted subdir must be removed');
+    assert.equal(existsSync(exKeepDir), true, 'kept gil-extracted subdir must remain');
+    assert.equal(existsSync(join(wsA, 'manual-custom.save.json')), true, 'manual save outside gil-extracted must never be removed');
 
     // Open project in wsA
     const openA = await rpc('tools/call', { name: 'qxqy_project_open', arguments: {} });
