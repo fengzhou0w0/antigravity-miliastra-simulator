@@ -1293,7 +1293,7 @@ test('10. Cross-template & grid-item recursive dependency closure + cross-.gil G
   assert.ok(!extractedUnitIds.includes(`client-template:${ID_UNRELATED_TPL}`), 'must not include unrelated template');
   assert.equal(extracted.dependencyClosure.autoIncludedUnitIds.length, 2);
 
-  // 10b. Verify .save.json links grid.itemPrefabId & reference.referencedPrefabId to Authoring node IDs
+  // 10b. Verify .save.json links grid.itemPrefabId to Authoring node ID & reference.referencedPrefabId to native template GUID string (upstream 1.0.x)
   const saveObj = convertGiaToSimulatorSave(extracted.giaBuffer);
   const clientTpls = saveObj.assets.client.root.children;
   const saveTplA = clientTpls.find(n => n.name === '道具卡片模板A');
@@ -1301,7 +1301,9 @@ test('10. Cross-template & grid-item recursive dependency closure + cross-.gil G
   const saveGrid = saveObj.assets.server.root.children[0].children[0];
   const saveRef = saveTplA.children[0];
   assert.equal(saveGrid.itemPrefabId, saveTplA.id);
-  assert.equal(saveRef.referencedPrefabId, saveTplB.id);
+  assert.equal(saveRef.referencedPrefabId, String(saveTplB.guid));
+  assert.equal(saveRef.giaRaw?.templateRefSlot, String(saveTplB.guid));
+  assert.equal(saveRef.giaRaw?.templateRefSlotBase64, undefined);
 
   // 10c. Cross-.gil inject with forced remap-all -> grid f80 and ref f77 must remap to new GUIDs with zero dangling refs
   const inj = injectGiaIntoGil(srcGil, extracted.giaBuffer, {
@@ -1683,7 +1685,14 @@ test('14. Play-ready .gil -> simulator extraction: require closure, default_impo
   assert.equal(playerRule.actions[0].value, 100);
   assert.ok(sigRule);
   assert.equal(sigRule.enabled, false);
-  assert.deepEqual(sigRule.actions[0].params, [{ fromSignalParam: 0 }]);
+  assert.equal(sigRule.entityType, 'PlayerSelf');
+  assert.deepEqual(sigRule.actions[0].params, [{ fromSignalParam: 'face' }]);
+  assert.deepEqual(serverLogic.signalSchemas, [
+    { name: 'OnDiceRoll', params: [{ name: 'face', type: 'Int' }] },
+  ]);
+  assert.equal(serverLogic.variables?.version, 1);
+  assert.ok(serverLogic.variables.defs.some(d => d.entityType === 'Level' && d.name === 'stage_score' && d.type === 'Int' && d.default === 42));
+  assert.ok(serverLogic.variables.defs.some(d => d.entityType === 'PlayerSelf' && d.name === 'player_hp' && d.type === 'Int' && d.default === 100));
 
   // 14c. Full extractGilUiBundle with 2 server containers + transitive Lua require + serverLogic
   const tmpDir = mkdtempSync(join(tmpdir(), 'gil-play-ready-'));
@@ -1794,13 +1803,14 @@ test('14. Play-ready .gil -> simulator extraction: require closure, default_impo
     assert.ok(shimmed.source.includes('ctrl.verticalAlignment = Enum.TextVerticalAlignment.Bottom--[[qxqy-sim-compat:2]]'));
     assert.equal(stripSimulatorLuaCompatShim(shimmed.source), sampleImageLua);
 
-    // 14e. Server custom variable types normalize GUID -> Guid and drop unsupported types (e.g. Faction)
+    // 14e. Server custom variable types normalize GUID -> Guid, support 1.0.x Faction, and drop unknown types
     const slNormalized = buildServerLogicFromGilContext({
       customVariables: {
         summary: [
           { name: 'TargetGuid', varTypeName: 'GUID', owners: [{ ownerName: '关卡', defaultValue: 123 }] },
           { name: 'GuidArr', varTypeName: 'GUIDList', owners: [{ ownerName: '关卡', defaultValue: null }] },
           { name: 'Camp', varTypeName: 'Faction', owners: [{ ownerName: '关卡', defaultValue: 1 }] },
+          { name: 'Mystery', varTypeName: 'Type#99', owners: [{ ownerName: '关卡', defaultValue: 0 }] },
         ],
       },
       signals: { entries: [] },
@@ -1808,7 +1818,8 @@ test('14. Play-ready .gil -> simulator extraction: require closure, default_impo
     const initActions = slNormalized.rules.find(r => r.id === 'gil-init-level')?.actions || [];
     assert.equal(initActions.find(a => a.name === 'TargetGuid')?.variableType, 'Guid');
     assert.equal(initActions.find(a => a.name === 'GuidArr')?.variableType, 'GuidList');
-    assert.equal(initActions.find(a => a.name === 'Camp')?.variableType, undefined);
+    assert.equal(initActions.find(a => a.name === 'Camp')?.variableType, 'Faction');
+    assert.equal(initActions.find(a => a.name === 'Mystery')?.variableType, undefined);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -1903,4 +1914,279 @@ test('15. New-format sparse blank .gil (f34=1, f41=5, no f9/f50): parse, lossles
   assert.equal(reparsedCatalog.serverContainers.length, 1);
   assert.equal(reparsedCatalog.serverContainers[0].name, '新面板容器');
   assert.equal(reparsedCatalog.serverContainers[0].layoutParentId, 1073741825);
+});
+
+test('16. Upstream 1.0.x conversion upgrades: variables.defs, signalSchemas, playerCount, save/mirror guards, animation/fullscreen, and zero-omitted RectTransform', () => {
+  // 16a. buildServerLogicFromGilContext: 1.0.x variables.defs + signalSchemas + playerCount + reserved player var guards
+  const richCtx = {
+    levelSettings: { playerCount: 4, factionCount: 2, present: true },
+    customVariables: {
+      summary: [
+        {
+          name: 'team_faction',
+          varType: 13,
+          varTypeName: 'Faction',
+          owners: [{ scope: 'entity', ownerId: 1, ownerName: '关卡实体', defaultValue: 2 }],
+        },
+        {
+          name: 'spawn_pos',
+          varType: 12,
+          varTypeName: 'Vector3',
+          owners: [{ scope: 'entity', ownerId: 1, ownerName: '关卡实体', defaultValue: { x: 1.5, y: 2, z: -3 } }],
+        },
+        {
+          name: 'bag_dict',
+          varType: 20,
+          varTypeName: 'Dict',
+          dictKeyType: 'String',
+          dictValueType: 'Int',
+          owners: [{ scope: 'prefab', ownerId: 2, ownerName: '玩家实体', defaultValue: {} }],
+        },
+        {
+          name: 'overflow_int',
+          varType: 3,
+          varTypeName: 'Int',
+          owners: [{ scope: 'entity', ownerId: 1, ownerName: '关卡实体', defaultValue: 999999999999 }],
+        },
+        {
+          name: '1_chip_1',
+          varType: 26,
+          varTypeName: 'StructList',
+          owners: [{ scope: 'prefab', ownerId: 2, ownerName: '玩家实体', defaultValue: [] }],
+        },
+        {
+          name: '2_mirror_1',
+          varType: 25,
+          varTypeName: 'Struct',
+          owners: [{ scope: 'prefab', ownerId: 2, ownerName: '玩家实体', defaultValue: {} }],
+        },
+      ],
+    },
+    signals: {
+      entries: [
+        {
+          id: 10,
+          name: 'BuyItem',
+          params: [
+            { name: '0', varType: 3, varTypeName: 'Int' },
+            { name: 'itemGuid', varType: 2, varTypeName: 'GUID' },
+          ],
+        },
+      ],
+    },
+  };
+  const luaScripts = [
+    {
+      source: `
+        local p12 = game.GetGlobalCustomVariableValue(Enum.CustomVariableEntityType.Player12, "player_ready")
+        local chip = game.GetGlobalCustomVariableValue(Enum.CustomVariableEntityType.PlayerSelf, "1_chip_1")
+        game.SendClientScriptSignal("BuyItem", 1, 1073741825)
+      `,
+    },
+  ];
+  const sl = buildServerLogicFromGilContext(richCtx, luaScripts);
+  assert.equal(sl.version, 1);
+  assert.equal(sl.playerCount, 12, 'should infer max(f11=4, Lua Player12=12)');
+  assert.deepEqual(sl.signalSchemas, [
+    {
+      name: 'BuyItem',
+      params: [
+        { name: 'param_1', type: 'Int' },
+        { name: 'itemGuid', type: 'Guid' },
+      ],
+    },
+  ]);
+  // Reserved player vars 1_chip_1 & 2_mirror_1 must NOT appear in variables.defs
+  assert.ok(!sl.variables.defs.some(d => d.name === '1_chip_1' || d.name === '2_mirror_1'));
+  // Faction, Vector3, Dict, clamped Int32, and Lua Player12 var must be in variables.defs
+  assert.ok(sl.variables.defs.some(d => d.name === 'team_faction' && d.type === 'Faction' && d.default === 2));
+  assert.ok(sl.variables.defs.some(d => d.name === 'spawn_pos' && d.type === 'Vector3' && d.default.x === 1.5 && d.default.z === -3));
+  assert.ok(sl.variables.defs.some(d => d.name === 'bag_dict' && d.type === 'Dict' && d.keyType === 'String' && d.valueType === 'Int'));
+  assert.ok(sl.variables.defs.some(d => d.name === 'overflow_int' && d.type === 'Int' && d.default === 2147483647));
+  assert.ok(sl.variables.defs.some(d => d.entityType === 'PlayerSelf' && d.name === 'player_ready' && d.type === 'Int'));
+  // Auto-scaffolded saveStructs/saveTemplates & mirrorCenter
+  assert.equal(sl.variables.activeTemplateIndex, 1);
+  assert.equal(sl.variables.saveTemplates.length, 1);
+  assert.equal(sl.variables.saveTemplates[0].index, 1);
+  assert.ok(sl.mirrorCenter && sl.mirrorCenter.activeTemplateId === 0);
+
+  // Explicit playerCount override
+  const slOverride = buildServerLogicFromGilContext(richCtx, luaScripts, { playerCount: 8 });
+  assert.equal(slOverride.playerCount, 8);
+
+  // 16b. Widget conversion: animation (string ID + layer enum), fullscreen (animationId),
+  // and RectTransform zero-omission (present pivot/scale submessage omits 0 component)
+  const float32Buf = v => {
+    const b = Buffer.alloc(4);
+    b.writeFloatLE(v, 0);
+    return b;
+  };
+  // Present scale with only y=1, z=1 (x=0 omitted) and present pivot with only y=0.5 (x=0 omitted)
+  const rtMsg = Buffer.concat([
+    encodeField(501, WIRE_TYPE.LEN, Buffer.concat([
+      encodeField(2, WIRE_TYPE.FIXED32, float32Buf(1)),
+      encodeField(3, WIRE_TYPE.FIXED32, float32Buf(1)),
+    ])),
+    encodeField(506, WIRE_TYPE.LEN, encodeField(502, WIRE_TYPE.FIXED32, float32Buf(0.5))),
+  ]);
+  const transformDetail = encodeField(
+    13,
+    WIRE_TYPE.LEN,
+    encodeField(
+      12,
+      WIRE_TYPE.LEN,
+      encodeField(501, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(501, WIRE_TYPE.VARINT, 0),
+        encodeField(502, WIRE_TYPE.LEN, rtMsg),
+      ]))
+    )
+  );
+  const animEffectSlot = Buffer.concat([
+    encodeField(501, WIRE_TYPE.VARINT, 200105),
+    encodeField(502, WIRE_TYPE.VARINT, 1),
+    encodeField(503, WIRE_TYPE.VARINT, 1),
+  ]);
+  const makeTestWidget = ({ id, name, parentId = null, children = [], kindCodes = [], extraDetails = [] }) => {
+    const parts = [encodeField(501, WIRE_TYPE.VARINT, id)];
+    if (children.length > 0) parts.push(encodeField(503, WIRE_TYPE.LEN, encodePackedVarints(children)));
+    if (parentId !== null) parts.push(encodeField(504, WIRE_TYPE.VARINT, parentId));
+    parts.push(encodeField(505, WIRE_TYPE.LEN, encodeField(12, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.LEN, name))));
+    const details = [...kindCodes.map(k => encodeField(502, WIRE_TYPE.VARINT, k)), ...extraDetails];
+    parts.push(encodeField(505, WIRE_TYPE.LEN, encodeField(503, WIRE_TYPE.LEN, Buffer.concat(details))));
+    return Buffer.concat(parts);
+  };
+
+  const wLayout = makeTestWidget({ id: 1073741825, name: '默认布局', children: [1073741860], kindCodes: [11] });
+  const wSc = makeTestWidget({
+    id: 1073741860,
+    name: '特效测试容器',
+    parentId: 1073741825,
+    kindCodes: [82],
+    extraDetails: [encodeField(73, WIRE_TYPE.LEN, encodeField(501, WIRE_TYPE.VARINT, 1073741861))],
+  });
+  const wRoot = makeTestWidget({
+    id: 1073741861,
+    name: 'Root',
+    parentId: 1073741860,
+    children: [1073741862, 1073741863],
+    kindCodes: [91],
+    extraDetails: [transformDetail],
+  });
+  const wAnim = makeTestWidget({
+    id: 1073741862,
+    name: 'SpawnFx',
+    parentId: 1073741861,
+    kindCodes: [98],
+    extraDetails: [encodeField(86, WIRE_TYPE.LEN, animEffectSlot)],
+  });
+  const wFull = makeTestWidget({
+    id: 1073741863,
+    name: 'ScreenFx',
+    parentId: 1073741861,
+    kindCodes: [99],
+    extraDetails: [encodeField(87, WIRE_TYPE.LEN, '300201')],
+  });
+
+  // Also include f11 LevelSettings with playerCount=6 and f4 Vector3/IntList custom vars
+  const vec3Val = encodeField(
+    6,
+    WIRE_TYPE.LEN,
+    Buffer.concat([
+      encodeField(1, WIRE_TYPE.VARINT, 12),
+      encodeField(2, WIRE_TYPE.LEN, encodeField(1, WIRE_TYPE.LEN, Buffer.concat([
+        encodeField(1, WIRE_TYPE.FIXED32, float32Buf(3.5)),
+        encodeField(3, WIRE_TYPE.FIXED32, float32Buf(-1.25)),
+      ]))),
+    ])
+  );
+  const intListVal = encodeField(
+    6,
+    WIRE_TYPE.LEN,
+    Buffer.concat([
+      encodeField(1, WIRE_TYPE.VARINT, 7),
+      encodeField(2, WIRE_TYPE.LEN, encodeField(1, WIRE_TYPE.LEN, encodePackedVarints([10, 20, 30]))),
+    ])
+  );
+  const f4Prefabs = encodeField(
+    1,
+    WIRE_TYPE.LEN,
+    Buffer.concat([
+      encodeField(1, WIRE_TYPE.VARINT, 500),
+      encodeField(2, WIRE_TYPE.LEN, '关卡实体'),
+      encodeField(
+        7,
+        WIRE_TYPE.LEN,
+        Buffer.concat([
+          encodeField(1, WIRE_TYPE.VARINT, 1),
+          encodeField(
+            11,
+            WIRE_TYPE.LEN,
+            Buffer.concat([
+              encodeField(1, WIRE_TYPE.LEN, Buffer.concat([
+                encodeField(2, WIRE_TYPE.LEN, 'origin_vec'),
+                encodeField(3, WIRE_TYPE.VARINT, 12),
+                vec3Val,
+              ])),
+              encodeField(1, WIRE_TYPE.LEN, Buffer.concat([
+                encodeField(2, WIRE_TYPE.LEN, 'wave_ids'),
+                encodeField(3, WIRE_TYPE.VARINT, 7),
+                intListVal,
+              ])),
+            ])
+          ),
+        ])
+      ),
+    ])
+  );
+  const f11Settings = encodeField(2, WIRE_TYPE.VARINT, 6);
+  const gilBuf = wrapContainer(
+    Buffer.concat([
+      encodeField(1, WIRE_TYPE.VARINT, 1073741840),
+      encodeField(2, WIRE_TYPE.LEN, 'Upgrade10xStage'),
+      encodeField(4, WIRE_TYPE.LEN, f4Prefabs),
+      encodeField(
+        9,
+        WIRE_TYPE.LEN,
+        Buffer.concat([
+          encodeField(501, WIRE_TYPE.LEN, encodePackedVarints([1073741825])),
+          encodeField(502, WIRE_TYPE.LEN, wLayout),
+          encodeField(502, WIRE_TYPE.LEN, wSc),
+          encodeField(502, WIRE_TYPE.LEN, wRoot),
+          encodeField(502, WIRE_TYPE.LEN, wAnim),
+          encodeField(502, WIRE_TYPE.LEN, wFull),
+        ])
+      ),
+      encodeField(11, WIRE_TYPE.LEN, f11Settings),
+    ]),
+    { kind: CONTAINER_KIND.GIL }
+  );
+
+  const ctx = extractGilReadonlyContext(gilBuf);
+  assert.equal(ctx.levelSettings.playerCount, 6);
+  assert.equal(ctx.summary.playerCount, 6);
+  const vecVar = ctx.customVariables.entries.find(e => e.name === 'origin_vec');
+  assert.deepEqual(vecVar.defaultValue, { x: 3.5, y: 0, z: -1.25 });
+  const listVar = ctx.customVariables.entries.find(e => e.name === 'wave_ids');
+  assert.deepEqual(listVar.defaultValue, [10, 20, 30]);
+
+  const built = buildGiaFromGilUnits(gilBuf, { all: true });
+  const save = convertGiaToSimulatorSave(built.giaBuffer, {
+    serverLogic: buildServerLogicFromGilContext(ctx, built.scripts),
+  });
+  const rootNode = save.assets.server.root.children[0];
+  assert.deepEqual(rootNode.transformByPlatform.KEYBOARD.scale, { x: 0, y: 1, z: 1 });
+  assert.deepEqual(rootNode.transformByPlatform.KEYBOARD.pivot, { x: 0, y: 0.5 });
+
+  const animNode = rootNode.children.find(c => c.name === 'SpawnFx');
+  assert.equal(animNode.animationId, '200105');
+  assert.equal(animNode.playSoundEffect, true);
+  assert.equal(animNode.layer, 'BelowAllControls');
+
+  const fullNode = rootNode.children.find(c => c.name === 'ScreenFx');
+  assert.equal(fullNode.animationId, '300201');
+  assert.equal(fullNode.giaRaw.fullscreenEffectSlot, '300201');
+
+  assert.equal(save.serverLogic.playerCount, 6);
+  assert.ok(save.serverLogic.variables.defs.some(d => d.name === 'origin_vec' && d.type === 'Vector3' && d.default.x === 3.5));
+  assert.ok(save.serverLogic.variables.defs.some(d => d.name === 'wave_ids' && d.type === 'IntList' && d.default.length === 3));
 });
