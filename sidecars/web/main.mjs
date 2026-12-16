@@ -80,6 +80,52 @@ const DOWNLOAD_SHIM_JS = `(function(){
     }
     return btoa(bin);
   }
+  function dataUrlToBuffer(dataUrl) {
+    var comma = dataUrl.indexOf(',');
+    if (comma < 0) throw new Error('Invalid data URL');
+    var meta = dataUrl.slice(0, comma);
+    var raw = dataUrl.slice(comma + 1);
+    if (/;base64$/i.test(meta)) {
+      var bin = atob(raw);
+      var out = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out.buffer;
+    }
+    var text = decodeURIComponent(raw);
+    return new TextEncoder().encode(text).buffer;
+  }
+  var blobCache = new Map();
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    var origCreateObjectURL = URL.createObjectURL.bind(URL);
+    var origRevokeObjectURL = typeof URL.revokeObjectURL === 'function' ? URL.revokeObjectURL.bind(URL) : null;
+    URL.createObjectURL = function(obj) {
+      var url = origCreateObjectURL(obj);
+      try {
+        if (obj && typeof obj.arrayBuffer === 'function') {
+          blobCache.set(url, obj);
+        }
+      } catch {}
+      return url;
+    };
+    if (origRevokeObjectURL) {
+      URL.revokeObjectURL = function(url) {
+        setTimeout(function() {
+          blobCache.delete(url);
+          try { origRevokeObjectURL(url); } catch {}
+        }, 15000);
+      };
+    }
+  }
+  function readExportArrayBuffer(href) {
+    var cached = blobCache.get(href);
+    if (cached && typeof cached.arrayBuffer === 'function') {
+      return cached.arrayBuffer();
+    }
+    if (href.indexOf('data:') === 0) {
+      return Promise.resolve().then(function(){ return dataUrlToBuffer(href); });
+    }
+    return fetch(href).then(function(r){ return r.arrayBuffer(); });
+  }
   var origClick = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function() {
     try {
@@ -87,8 +133,7 @@ const DOWNLOAD_SHIM_JS = `(function(){
       var href = this.getAttribute('href') || this.href || '';
       if (dl && (href.indexOf('blob:') === 0 || href.indexOf('data:') === 0)) {
         var filename = typeof dl === 'string' && dl.trim() ? dl.trim() : 'qxqy-export.bin';
-        fetch(href)
-          .then(function(r){ return r.arrayBuffer(); })
+        readExportArrayBuffer(href)
           .then(function(ab){
             return fetch('/__qxqy_proxy_save_download', {
               method: 'POST',
