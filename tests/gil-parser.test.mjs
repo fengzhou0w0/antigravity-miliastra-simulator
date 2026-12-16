@@ -1773,10 +1773,14 @@ test('14. Play-ready .gil -> simulator extraction: require closure, default_impo
     // Paths keep original relPath without 'lua/' prefix so default_import_file/... works directly
     const scriptPaths = saveObj.assets.scripts.map(s => s.path).sort();
     assert.deepEqual(scriptPaths, ['helper.lua', 'main.lua', 'sub/util.lua']);
-    // Both server containers are preserved (second merged into server root children) & forceShowCursor enabled
+    // Both server containers are preserved under a single wrapper container (required by upstream Va()) & forceShowCursor enabled
     assert.equal(saveObj.assets.server.root.name, '容器A');
-    assert.ok(saveObj.assets.server.root.children.some(c => c.name === 'RootA' && c.showCursor === true));
-    assert.ok(saveObj.assets.server.root.children.some(c => c.name === '容器B' && c.kind === 'container' && c.showCursor === true));
+    assert.equal(saveObj.assets.server.root.children.length, 1);
+    const mergedRoot = saveObj.assets.server.root.children[0];
+    assert.equal(mergedRoot.kind, 'container');
+    assert.equal(mergedRoot.showCursor, true);
+    assert.ok(mergedRoot.children.some(c => c.name === 'RootA' && c.showCursor === true));
+    assert.ok(mergedRoot.children.some(c => c.name === '容器B' && c.kind === 'container' && c.showCursor === true));
     // serverLogic is populated from Lua GetCustomVariable / SendClientScriptSignal
     assert.equal(saveObj.serverLogic.version, 1);
     assert.ok(saveObj.serverLogic.rules.some(r => r.event === 'entityCreated' && r.entityType === 'Level'));
