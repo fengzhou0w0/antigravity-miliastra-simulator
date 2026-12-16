@@ -1,11 +1,11 @@
 {
-  "syncedAt": "2026-12-13T17:22:50.628Z",
+  "syncedAt": "2026-12-16T04:49:30.814Z",
   "license": "GPL-3.0-or-later",
   "upstreams": [
     {
       "repo": "duduk233/miliastra-beyond-simulator",
       "url": "https://github.com/duduk233/miliastra-beyond-simulator.git",
-      "commit": "83c79ee809e22bec7311aef4c50f85bb24c7d095",
+      "commit": "d2f0f4612f983043e466f99753d04bb03c493c38",
       "license": "GPL-3.0",
       "syncedSkills": [
         "qxqy-game-studio",
@@ -15,7 +15,7 @@
     {
       "repo": "duduk233/Miliastra-image-editor-webui",
       "url": "https://github.com/duduk233/Miliastra-image-editor-webui.git",
-      "commit": "da86b887ff690ec93ac06a806fccc37c1a5d4670",
+      "commit": "4989b9a184612f84dacd9eb7397120746cee3a3a",
       "license": "GPL-3.0",
       "syncedSkills": [
         "miliastra-image-css-builder",

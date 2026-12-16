@@ -18,7 +18,8 @@
 - **写入与保存**：写操作使用最新的 `expectedRevision`，改完显式保存。内存中的修改和试玩都不会自动写盘。
 - **资产结构**：存档有三类资产，即服务端 UI 容器、客户端 UI 模板和 Lua 脚本。脚本只能挂在客户端控件或模板上；模板脚本随实例化运行。
 - **控件来源**：只预定义少量基础模板，控件用 `game.InstantiateClientUIControl` 等当前 API 在 Lua 中实例化，再由 Lua 设置布局、文本、图片和可见性。不在编辑器里预搭完整控件树，原因有二：GIA 格式尚未完全掌握，UI 侧（存档/模板）的复杂控件树或属性可能在导出或真机导入时不兼容；而且之后只改脚本时，同步 Lua 即可，不必重新导入 GIA。确需在 UI 侧定义的字段，记为待真机核验项。
-- **存档**：保存为 `workspace/<slug>/<slug>.save.json`（开头附近有 `"format": "qxqy-simulator-save"`），并记录脚本挂载点。按需导出 GIA；GIA 不保存脚本挂载关系。
+- **模板引用**　优先复用新存档预置的 `<模板名>Ref`。例如用 `host:GetChild("PicRef")` 取宿主的直接子控件，确认绑定有效后，把它的 `referencedPrefabIndex` 传给 `game.InstantiateClientUIControl`。旧工程先核对实际控件树。
+- **存档**　保存为 `workspace/<slug>/<slug>.save.json`（开头附近有 `"format": "qxqy-simulator-save"`），并记录脚本挂载点。首次转存推荐用 GIA 整合包，一起交付引用控件、目标模板和脚本挂载关系。
 - **源码优先级**：`scripts[].source` 非空时，试玩使用内联源码，否则读取 `path`。改了外部 Lua 后，同步存档实际运行的源码，避免仍在运行旧版本。
 
 ### Red→Green→Regress

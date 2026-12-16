@@ -2,6 +2,19 @@
 
 All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliastra-simulator`) will be documented in this file.
 
+## [1.3.1] - 2026-12-16
+
+### Changed
+- **Native Antigravity `aux_pane` Integration (`lib/gil-workbench/studio-app-html.mjs`, `lib/router/app-handlers.mjs`, `lib/router/tool-definitions.mjs`)**:
+  - Removed the custom in-panel AI chat sidebar (which could not access local `ConversationService` credentials inside MCP server processes).
+  - Replaced it with native top-toolbar controls: **🔄 同步编辑器** (`reload_editor`, hot-reloads the latest on-disk `.save.json` after AI edits) and **📎 附带存档到对话** (attaches current workspace, `.save.json`, and target `.gil` via official `ui/update-model-context` in `aux_pane` split mode, or displays clear split-pane guidance in `global` full-page mode).
+- **Upstream Skill Sync (`skills/UPSTREAM_LOCK.json`)**:
+  - Synced upstream GPL-3.0 skills (`simSha: d2f0f4612f`, `imgSha: 4989b9a184`).
+
+### Added
+- **Automated GitHub Release Workflow (`.github/workflows/release.yml`)**:
+  - Added a tag-triggered (`v*`) GitHub Actions workflow that extracts release notes from `CHANGELOG.md` and automatically creates/updates the corresponding GitHub Release.
+
 ## [1.3.0] - 2026-12-15
 
 ### Added
