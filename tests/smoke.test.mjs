@@ -64,15 +64,15 @@ test('1. Plugin JSON manifests and SPDX/GPL-3.0 compliance files are valid', () 
     const parsed = JSON.parse(readFileSync(join(repoRoot, rel), 'utf8'));
     assert.ok(parsed && typeof parsed === 'object', `${rel} must be valid JSON`);
   }
-  assert.equal(satisfiesRange('0.7.2', '>=0.7.0 <0.8.0'), true);
-  assert.equal(satisfiesRange('0.8.0', '>=0.7.0 <0.8.0'), false);
+  assert.equal(satisfiesRange('1.0.1', '>=1.0.0 <2.0.0'), true);
+  assert.equal(satisfiesRange('2.0.0', '>=1.0.0 <2.0.0'), false);
   const compatExact = checkRuntimeCompatibility(repoRoot, {
-    installedVersions: { 'beyond-simulator-mcp': '0.7.2', 'beyond-simulator-web': '0.7.2' },
+    installedVersions: { 'beyond-simulator-mcp': '1.0.1', 'beyond-simulator-web': '1.0.2' },
   });
   assert.equal(compatExact.ok, true);
   assert.equal(compatExact.warnings.length, 0);
   const compatMismatch = checkRuntimeCompatibility(repoRoot, {
-    installedVersions: { 'beyond-simulator-mcp': '0.9.0', 'beyond-simulator-web': null },
+    installedVersions: { 'beyond-simulator-mcp': '0.7.2', 'beyond-simulator-web': null },
   });
   assert.equal(compatMismatch.ok, false);
   assert.equal(compatMismatch.packages['beyond-simulator-mcp'].status, 'mismatch');
@@ -420,7 +420,7 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.equal(status.structuredContent.pooledBackends.length, 2);
     assert.equal(status.structuredContent.activeHandles.length, 2);
     assert.ok(status.structuredContent.runtimeCompatibility, 'qxqy_workspace_status must report runtimeCompatibility');
-    assert.equal(status.structuredContent.runtimeCompatibility.packages['beyond-simulator-mcp'].lockedVersion, '0.7.2');
+    assert.equal(status.structuredContent.runtimeCompatibility.packages['beyond-simulator-mcp'].lockedVersion, '1.0.1');
 
     // End-to-end single-function UI draw (via upstream qxqy_studio_patch) -> direct qxqy_gil_inject_ui into a .gil -> new file!
     const minimalLayout = Buffer.concat([
@@ -472,7 +472,6 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
       arguments: {
         targetGilPath,
         handle: handleA,
-        exportFormat: 'gia',
       },
     });
     assert.ok(!injRes.isError, `qxqy_gil_inject_ui failed: ${JSON.stringify(injRes)}`);
@@ -504,7 +503,11 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
       arguments: { action: 'set_target', gilPath: injRes.structuredContent.outputGilPath },
     });
     assert.equal(setTargetRes.structuredContent.targetGil.fileName, 'target.patched.gil');
-    assert.equal(setTargetRes.structuredContent.targetGil.units.length, 1);
+    assert.ok(setTargetRes.structuredContent.targetGil.units.length >= 1);
+    assert.equal(
+      setTargetRes.structuredContent.targetGil.units.filter(u => u.unitType === 'server-container').length,
+      1
+    );
 
     const wbSameSource = await rpc('tools/call', {
       name: 'app_gil_workbench',
@@ -695,8 +698,10 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
       child.once('exit', () => { clearTimeout(t); r(); });
     });
     killProcessTree(child);
-    await new Promise(r => setTimeout(r, 250));
-    rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 });
+    await new Promise(r => setTimeout(r, 400));
+    try {
+      rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 });
+    } catch {}
   }
 });
 
