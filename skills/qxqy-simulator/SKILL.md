@@ -9,9 +9,13 @@ description: >-
 > 2. 首次访问存档调用 `qxqy_project_open` 获取带工作区命名空间的 `handle`（格式 `ws-<hash>:project-<n>`），后续所有工具均携带该 `handle`。
 > 3. MCP 与右侧 Web 编辑器分属双进程：AI 每次 `qxqy_studio_patch` 后请显式连调 `qxqy_project_save` + `qxqy_preview_open({ path })` 刷新预览；读取用户在编辑器手改后的存档前请先 `qxqy_studio_load` 重载磁盘快照。
 
-# 千星沙箱 UI 模拟器 · 插件使用技能
+# 千星沙箱 UI 模拟器 · AI 操作指南
 
-面向已安装 `dsh-plugin-beyond-simulator` 的 DeepSeek Harness 会话中的 AI。前提：用户已装好插件，`qxqy_studio_get` / `qxqy_studio_patch` / `qxqy_studio_play` / `qxqy_studio_play_screenshot` / `qxqy_studio_ui_screenshot` / `qxqy_studio_load` 当前可见；无需指导安装。
+**进入 `/editor` 后优先调用 `list_webmcp_tools`**，按当前标签页列出的名称和参数用 `execute_webmcp_tool`。先读 `qxqy_studio_get({})`，只改服务端时可读 `qxqy_server_logic_get({})`。核对 `storage.path`、`hasDraft` 和 `version`。有草稿时先在页面处理。修改用最新 `expectedRevision`，冲突后重新读取。完成后用 `qxqy_project_save` 显式写盘，首次保存传工作区相对路径。
+
+使用 Chrome DevTools MCP 时，列出和执行工具都传编辑页的 `pageId`。执行时传 `toolName`，将参数序列化为 `input` 字符串。读取结果时检查 `status` 和 `output.error`。刷新或切换标签后重新列工具。如果没有发现工具，先检查 `/editor` 已加载且浏览器和连接器支持 WebMCP。只读预览 `/` 不注册工具。
+
+仍不可用时，可操作网页，或用独立 MCP 打开已保存的工程。独立 MCP 通过 `qxqy_project_open` 取得 `handle`，与网页草稿互不共享。WebMCP 和 DeepSeek Harness（DSH）使用当前会话，省略 `handle`。在这两个宿主里，`qxqy_project_open` 会替换当前工程，读取当前工程用 `qxqy_studio_get`。
 
 每个会话拥有独立内存存档，固定三类资产：`UI控件-服务端`（客户端控件容器）、`UI控件-客户端`（可被 Lua 实例化的模板）、`Lua 脚本`。编辑器在 Harness"模拟器"标签，分为“UI 编辑 / Lua 脚本 / 服务端逻辑”；试玩在独立标签页 `/qxqy-simulator/play#<会话ID>`。
 
@@ -25,10 +29,10 @@ description: >-
 
 | 用户手里有什么 | 做法 |
 |---|---|
-| 真机导出的 `.gia` 文件 | 引导用户在"模拟器"标签顶栏点"导入"选择该文件；导入后调 `qxqy_studio_get` 读取转换出的 Authoring JSON 树 |
+| 真机导出的 `.gia` 文件 | `qxqy_studio_import` 传 `format:"gia"`、`filename`、原文件的 base64 `data` 和 `expectedRevision`，检查返回的 `snapshot` 和 `warnings`。也可用顶栏「导入」 |
 | 口头描述 / 截图 | 用 `qxqy_studio_patch` 从零构建：`newAsset` 重置工程 → `add` 逐个加控件 → `set` 改字段（每步后 `get` 验证） |
 | 已有 Authoring JSON / 完整存档包 | 工作区里的 `qxqy-simulator-save` 用 `qxqy_studio_load` 拉取到当前会话；也可让用户在顶栏选「工作区存档」，或「导入」本地文件。`qxqy_studio_load` 不会刷新独立 Web 预览页 |
-| 只有 Lua 脚本 | 引导用户"导入" `.lua`，只更新当前脚本，不影响其他资产 |
+| 只有 Lua 脚本 | `qxqy_studio_import` 用 `format:"lua"` 导入为新脚本。更新已有脚本用 `qxqy_studio_patch` 的 `updateScript` |
 
 ### 2. 构建与校验
 
@@ -43,13 +47,14 @@ qxqy_studio_play { "action": "get" }          ← 日志 / 时间 / 历史；默
 qxqy_studio_play { "action": "get", "args": { "inspect": true } }  ← 按需拉完整运行树
 qxqy_studio_play { "action": "pointer", "args": { "type": "click", "x": 800, "y": 450 } }
 qxqy_studio_play_screenshot {}                    ← Host 按试玩页同一套 scene 树渲染当前试玩帧 PNG，无需打开试玩页
+qxqy_studio_play_screenshot { inspect: true }     ← 同一帧额外返回运行控件树，字段同 get {inspect:true}
 qxqy_studio_play { "action": "stop", "args": {} }
 ```
 
 截图必须按目标选择，不能互相替代；二者都由 Host 在进程内出图，**不需要用户切换页签**：
 
 - 要检查静态 UI 布局、选中项或控件图元，调用 `qxqy_studio_ui_screenshot`。它根据编辑器 `boxes` 渲染舞台 PNG，不含完整 Chrome DOM 工具栏/检视器。
-- 要检查 Lua Runtime 的实际画面、动画或输入后的结果，调用 `qxqy_studio_play_screenshot`。它与独立试玩页共用同一份 Runtime `tree-v1` 场景树（同级先出现的子节点在上），再在 Host 里画成 PNG；返回 `canvasId`、Runtime `frame/time`、逻辑画布大小与实际 PNG 像素大小。不会步进时间，也不替代 `get {inspect:true}` 的结构化断言。需要先 `start` 试玩会话。用户说试玩页空/全挡时，以这张截图为准，不要另走扁平 `paint` 列表来否定用户画面。
+- 要检查 Lua Runtime 的实际画面、动画或输入后的结果，调用 `qxqy_studio_play_screenshot`。它与独立试玩页共用同一份 Runtime `tree-v1` 场景树（同级先出现的子节点在上），再在 Host 里画成 PNG；返回 `canvasId`、Runtime `frame/time`、逻辑画布大小与实际 PNG 像素大小。传 `inspect: true` 时同一帧还会返回运行控件树，适合把像素和控件断言放在一起；不会步进时间，也不替代 `get {inspect:true}` 的结构化断言。需要先 `start` 试玩会话。用户说试玩页空/全挡时，以这张截图为准，不要另走扁平 `paint` 列表来否定用户画面。
 
 多设备试玩（`GetUICanvasSize` 与预设像素同一套，PC KEYBOARD：1600×900、2100×900；手机 TOUCHSCREEN：1280×720、1560×720、1280×960）：
 
@@ -89,6 +94,8 @@ qxqy_studio_play { "action": "view",  "args": { "playerIndex": 2 } }     ← 切
 - 若当前工作区就是模拟器源码仓库，可先运行 `cd simulator/studio && npm run generate:client-template` 生成探针文件 `probes/client-template-import/qxqy-lua-instantiable-panel.gia`，再导入验证 Lua 动态实例化（预期模板索引 `1073742100`；真实编辑器若重映射，以导入后检视器显示值为准）。
 
 ### 5. 导入后校准客户端控件索引并同步 Lua
+
+新建完整存档有 `Group`、`Pic`、`Text`、`Hit`、`KeyHint`、`PawnFx` 和根容器下对应的 `<模板名>Ref`。动态创建时优先用 `host:GetChild("PicRef")` 读取 `referencedPrefabIndex`，保留所需的直接子控件与目标模板。首次导出用整合包，转存后核对绑定。绑定有效且脚本不写死该索引时，无需索取这个模板的实机编号。旧存档先看实际结构。[示例与转存边界](../studio/docs/control-support.md#模板引用-gia-导入)
 
 真实编辑器导入 GIA 后可能重新分配客户端控件索引。以用户回传的实际索引为准，在模拟器选中对应客户端控件后修改「索引」，或对当前资产调用：
 
@@ -154,7 +161,11 @@ qxqy_studio_play { "action": "serverSend", "args": { "target": "PlayerSelf", "na
 
 配置服务端逻辑时先 `qxqy_studio_get`，读取 `version` 和 `serverLogic`。优先用 `qxqy_studio_patch`，例如 `{"op":{"op":"patchServerLogic","expectedRevision":3,"changes":{"playerCount":4,"variables":{"saveSlot":2}}}}`。传实际版本，冲突后重新读取。`changes` 只改指定字段，`variables` 里也可只传要改的分区；数组整组替换，追加时保留原有条目，改名时同步提交相关引用。`projectId` 由工程管理。`setServerLogic` 则整体替换 `logic`。配置后回读、开局检查、显式保存。完整契约见 `server/README.md`。
 
-「高级数据管理」把基础结构体放到 `variables.structs`，局内存档结构体放到 `variables.saveStructs`。自定义变量组件的 `variables.defs` 用 `entityType: "Level"` 或 `"PlayerSelf"`，结构体按名字引用。「局内存档管理」示例：`{"saveStructs":[{"name":"Wallet","fields":[{"name":"Gold","type":"Int","default":0}]}],"activeTemplateIndex":1,"saveSlot":1,"saveTemplates":[{"index":1,"name":"进度","entries":[{"index":1,"struct":"Wallet","maxRows":1}]}]}`。首次启用时由 Studio 分配 `projectId`，生成玩家结构体列表 `1_chip_1`。`maxRows` 和列表字段 `maxLength` 范围均为 1–1000。
+「高级数据管理」把基础结构体放到 `variables.structs`，局内存档结构体放到 `variables.saveStructs`。自定义变量组件的 `variables.defs` 用 `entityType: "Level"` 或 `"PlayerSelf"`，结构体按名字引用。「局内存档管理 → 局内存档」示例：`{"saveStructs":[{"name":"Wallet","fields":[{"name":"Gold","type":"Int","default":0}]}],"activeTemplateIndex":1,"saveSlot":1,"saveTemplates":[{"index":1,"name":"进度","entries":[{"index":1,"struct":"Wallet","maxRows":2}]}]}`。首次启用时由 Studio 分配 `projectId`。玩家变量 `1_chip_1` 是一个 `StructList`，每个元素都是局内存档结构体 `Wallet`。`entries` 只保留这一项，序号固定为 1。增加行数只改 `maxRows`，读取第二行用同一变量加 `index:1`。`maxRows` 和列表字段 `maxLength` 范围均为 1–1000。
+
+「高级数据管理 → 局内存档结构体」定义 `variables.saveStructs`；「局内存档管理 → 镜像存档」配置模板；「镜像存档中心 → 镜像存档」填样本。通过 `changes.mirrorCenter` 分区配置，数组整组替换。示例：`{"players":[{"credential":"A","nickname":"阿岚","seat":1}],"templates":[{"id":1,"name":"常驻","entries":[{"index":2,"name":"钱包","struct":"Wallet","maxRows":2}],"mirrors":[{"credential":"A","key":7,"rows":{"2":[{"Gold":88}]}}]}],"activeTemplateId":1}`。`activeTemplateId:0` 停用。启用时只生成一个玩家镜像变量 `2_mirror_1`，切换模板或增加列表时变量名不变。示例值为 `{"主键":7,"钱包":[{"Gold":88}]}`，先写后读，局内写入不会改变样本。旧格式顶层 `entries`、`mirrors` 也可单独更新当前模板。
+
+通知模板 `notificationTemplates:[{id,name,struct}]` 绑定基础结构体，`notifications:[{from,to,configId,content}]` 用凭证收发。每局从预置数据开始。节点 `requestMirrors`、`sendNotification`、`requestNotifications` 的 `eventName` 必须与同实体的 `mirrorReceived`、`notificationSent`、`notificationsReceived` 回调匹配。检查开局 `server.centerResults` 和回调写入的变量。
 
 「信号定义」用 `serverLogic.signalSchemas` 声明 `[{"name":"SetGold","params":[{"name":"Amount","type":"Int"}]}]`，在节点图下拉选择信号名，动作使用 `{"fromSignalParam":"Amount"}`。Lua 收发仍按参数顺序，所有启用的同名监听均响应。挂载实体 `entityType` 为 `Level`（一次）、`PlayerSelf`（每位参局玩家各一次）或 `PlayerN`（指定座位参局时一次）。`serverLogic.playerCount` 设置默认试玩人数 1–16。字典变量的 `setCustomVariable` 和 `fromVariable` 可指定 `key` 操作单项。
 
@@ -162,7 +173,7 @@ qxqy_studio_play { "action": "serverSend", "args": { "target": "PlayerSelf", "na
 
 要拼装并替换首行，可用 `{"kind":"setCustomVariable","entityType":"PlayerSelf","name":"1_chip_1","index":0,"value":{"makeStruct":{"Gold":{"fromSignalParam":0}}}}`，未接入的成员使用结构体默认值。列表序号和信号参数序号从 0 开始，Lua 列表从 1 开始。
 
-信号规则按信号名监听，顺序执行设置变量和向玩家发客户端脚本信号：
+以下示例把监听挂在玩家 1 上，任意客户端发送 `EarnGold` 都只修改玩家 1 的金币并通知玩家 1。
 
 ```json
 {
@@ -171,6 +182,7 @@ qxqy_studio_play { "action": "serverSend", "args": { "target": "PlayerSelf", "na
   "changes": {
     "rules": [{
       "id": "earn-gold",
+      "entityType": "Player1",
       "signalName": "EarnGold",
       "actions": [
         { "kind": "setCustomVariable", "entityType": "PlayerSelf", "name": "Gold", "value": { "fromSignalParam": 0 } },
@@ -182,7 +194,7 @@ qxqy_studio_play { "action": "serverSend", "args": { "target": "PlayerSelf", "na
 }
 ```
 
-`{ "fromSignalParam": 0 }` 引用监听信号的第一个参数（从 0 开始）；用在回传参数时会保留原信号参数类型。动作可写 `Level` / `PlayerSelf` / `Player1`–`Player16`；`sendClientScriptSignal.target` 为 `PlayerSelf`（监听所属玩家，关卡监听时是信号来源玩家）、`Player1`–`Player16` 或 `AllPlayers`。Lua 侧 `PlayerSelf` 始终相对当前客户端。
+`{ "fromSignalParam": 0 }` 引用监听信号的第一个参数（从 0 开始），回传时保留原参数类型。关卡监听（含省略挂载实体的信号规则）无法取得发信玩家。需要区分操作人时，在上行 `signalSchemas` 的参数末尾追加整数「玩家」，让 Lua 用 `AddInt` 传入本人的玩家序号，关卡用 `{"fromSignalParam":"玩家"}` 读取。`sendClientScriptSignal.target` 明确选 `Player1`–`Player16` 或 `AllPlayers`。玩家实体规则还可用 `PlayerSelf` 指监听所属玩家。Lua 侧 `PlayerSelf` 始终相对当前客户端。
 
 初始化规则使用 `{ "event": "entityCreated", "entityType": "PlayerSelf", "actions": [{ "kind": "setCustomVariable", "entityType": "PlayerSelf", "name": "Gold", "value": 10 }] }`，无需信号名。挂载实体可选 `Level` / `PlayerSelf` / `Player1`–`Player16`，值可取字面量或读取已声明变量；`PlayerSelf` 对每位参与玩家分别初始化，`Level` 一次。初始化发生在客户端 Lua 启动前，每次重建试玩重新执行，切换视角不重复。
 
@@ -198,7 +210,7 @@ qxqy_studio_play { "action": "serverSend", "args": { "target": "PlayerSelf", "na
 | `qxqy_studio_patch` | 编辑工程，参数 `{ "op": { ... } }` | 带 `expectedRevision`；成功后 revision +1 |
 | `qxqy_studio_export` | 单项 / 部分组合 / 原有格式导出 | list → preview → export；controlIds 是客户端 Authoring id，父子去重，path 不覆盖 |
 | `qxqy_studio_ui_screenshot` | 获取编辑器舞台 PNG | Host 根据 boxes 渲染；不需要打开模拟器标签；不含完整 DOM 工具栏 |
-| `qxqy_studio_play_screenshot` | 获取当前试玩 Runtime PNG | Host 根据 paint 渲染；需要已 start，不需要打开试玩页；不推进 Runtime |
+| `qxqy_studio_play_screenshot` | 获取当前试玩 Runtime PNG | Host 根据 scene 渲染；需要已 start，不需要打开试玩页；传 `inspect:true` 同帧返回运行树；不推进 Runtime |
 | `qxqy_studio_load` | 从会话工作区列出/拉取存档 | 不传 `path` 列出；传相对路径加载 |
 | `qxqy_studio_play` | 试玩控制，参数 `{ "action": "...", "args": {} }` | 见下 |
 
