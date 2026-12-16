@@ -2,6 +2,26 @@
 
 All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliastra-simulator`) will be documented in this file.
 
+## [1.4.0] - 2026-12-16
+
+### Added
+- **Upstream 1.0.x `serverLogic` Full Conversion (`lib/gil-parser/save-bridge.mjs`, `readonly-context.mjs`)**:
+  - Upgraded `buildServerLogicFromGilContext` from v0.7.2 rules-only output to full upstream `beyond-simulator` 1.0.x schema: emits formal `serverLogic.variables` (`version: 1`, `defs`, `saveStructs`, `saveTemplates`, `activeTemplateIndex`, `saveSlot`), `serverLogic.signalSchemas` (18 supported `SIGNAL_TYPES` with numeric param-name sanitization), and `serverLogic.playerCount` (1–16 inferred from `.gil` `f11` `LevelSettings`, Lua `Player1..16`/`Avatar1..16` references, or explicit override).
+  - Expanded supported variable types to all 23 upstream 1.0.x types (adding `Faction`, `FactionList`, `StructList`), with strict Int32 clamping, 1000-byte UTF-8 string truncation, list-length bounds, and `Dict` key/value type declarations.
+  - Added reserved player variable protection (`1_chip_1`–`10_chip_1` and `2_mirror_1`) so extracted saves never violate upstream `assertCustomPlayerName`, automatically scaffolding minimal `saveStructs`/`saveTemplates` or `mirrorCenter` when detected.
+  - Added `entityType: 'PlayerSelf'` and named `fromSignalParam` alignment to generated signal listener stubs to satisfy upstream `checkPlayerScope` validation.
+- **Enhanced `.gil` Read-Only Context Parsing (`lib/gil-parser/readonly-context.mjs`, `index.mjs`)**:
+  - Added `parseGilLevelSettings(f11Bytes)` to extract stage max player count (`1..16`) and faction counts from top-level `f11`.
+  - Extended `decodeCustomVarDefaultPreview` to decode `Vector3`, list defaults (`IntList`, `FloatList`, `StringList`, `BoolList`, `Vector3List`, `GuidList`, `FactionList`, etc.), and `Dict` key/value types.
+- **CLI & MCP Tool Options (`lib/gil-parser/cli.mjs`, `lib/router/tool-definitions.mjs`, `bin/mcp-workspace-router.mjs`, `lib/router/app-handlers.mjs`)**:
+  - Added `--player-count <1-16>` and `--no-server-logic` flags to `gil-parse extract-ui` and `playerCount` option to `qxqy_gil_extract_ui` / `app_gil_workbench`.
+
+### Fixed
+- **Upstream 1.0.x UI Widget Fidelity (`lib/gil-parser/save-bridge.mjs`)**:
+  - Decoded native 7-byte `WrapperGuid` (`f501`) on `reference` widgets into editable `referencedPrefabId` (GUID string) and `giaRaw.templateRefSlot` without setting opaque `templateRefSlotBase64`, enabling direct editing and Lua `ref.referencedPrefabIndex` out of the box.
+  - Aligned `animation` (`animationId` string + `layer` `'AboveAllControls' | 'BelowAllControls'`) and `fullscreen` (`animationId`) with upstream 1.0.x `studio/gia/codec.js`.
+  - Fixed `decodeRectTransform` so present protobuf `scale` / `pivot` submessages with zero-omitted components decode to `0` instead of falling back to `1` or `0.5`.
+
 ## [1.3.2] - 2026-12-16
 
 ### Added
