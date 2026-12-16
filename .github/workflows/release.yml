@@ -4,6 +4,11 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to publish/update (e.g. v1.3.1)'
+        required: true
 
 permissions:
   contents: write
@@ -16,30 +21,63 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract release notes from CHANGELOG.md
-        id: notes
+      - name: Prepare release title and notes
         shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="${INPUT_TAG:-$GITHUB_REF_NAME}"
           VER="${TAG#v}"
-          node -e '
-            const fs = require("fs");
-            const ver = process.argv[1];
-            const md = fs.readFileSync("CHANGELOG.md", "utf8").replace(/\r\n/g, "\n");
-            const esc = ver.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-            const re = new RegExp(`^## \\[${esc}\\][^\\n]*\\n([\\s\\S]*?)(?=^## \\[|$)`, "m");
-            const m = md.match(re);
-            const body = m ? m[1].trim() : `Release ${ver}`;
-            fs.writeFileSync("release-notes.md", body + "\n", "utf8");
-          ' "$VER"
+          echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "RELEASE_TITLE=${TAG} — Antigravity Miliastra Simulator" >> "$GITHUB_ENV"
+
+          NOTES_FILE="docs/release-notes/${TAG}.md"
+          if [ -f "$NOTES_FILE" ]; then
+            cp "$NOTES_FILE" release-notes.md
+          else
+            node -e '
+              const fs = require("fs");
+              const ver = process.argv[1];
+              const lines = fs.readFileSync("CHANGELOG.md", "utf8").replace(/\r\n/g, "\n").split("\n");
+              const headerPrefix = `## [${ver}]`;
+              let start = -1;
+              let end = lines.length;
+              for (let i = 0; i < lines.length; i++) {
+                if (start === -1 && lines[i].startsWith(headerPrefix)) {
+                  start = i + 1;
+                } else if (start !== -1 && lines[i].startsWith("## [")) {
+                  end = i;
+                  break;
+                }
+              }
+              const section = start !== -1 ? lines.slice(start, end).join("\n").trim() : "";
+              const body = [
+                `## Antigravity Miliastra Simulator v${ver}`,
+                "",
+                section || `Release v${ver}`,
+                "",
+                "### 快速安装",
+                "```powershell",
+                "# Windows (PowerShell)",
+                "npm run install:win",
+                "```",
+                "```bash",
+                "# macOS / Linux",
+                "npm run install:unix",
+                "```",
+                "",
+                "完整变更记录见 [CHANGELOG.md](./CHANGELOG.md)，第三方开源声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。",
+              ].join("\n");
+              fs.writeFileSync("release-notes.md", body + "\n", "utf8");
+            ' "$VER"
+          fi
 
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "$TAG" --notes-file release-notes.md
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --title "$RELEASE_TITLE" --notes-file release-notes.md
           else
-            gh release create "$TAG" --title "$TAG" --notes-file release-notes.md
+            gh release create "$RELEASE_TAG" --title "$RELEASE_TITLE" --notes-file release-notes.md
           fi

@@ -4,6 +4,41 @@
 
 ---
 
+## 发版老规矩（跨轮次必读）
+
+每次正式发版 `vX.Y.Z` 必须严格完成以下闭环：
+1. 同步更新 `package.json`、`plugin.json` 版本号与 `CHANGELOG.md` 英文/结构化条目；
+2. 按 `v1.1.1` 中文标准模板编写 `docs/release-notes/vX.Y.Z.md`：
+   - GitHub Release 标题：`vX.Y.Z — Antigravity Miliastra Simulator`
+   - 正文结构：`## Antigravity Miliastra Simulator vX.Y.Z` → 一段中文概览（注明 GPL-3.0 与 100% 向上兼容） → `### 核心亮点`（中文条目 + 括号标注文件路径） → `### 快速安装`（Windows PowerShell + macOS/Linux 代码块） → 结尾附 `CHANGELOG.md` 与 `THIRD_PARTY_NOTICES.md` 链接；
+3. 运行测试与 `scripts/install.ps1` 同步本地插件；
+4. 提交并推送 `main` 与 `vX.Y.Z` 标签，由 `.github/workflows/release.yml` 自动使用 `docs/release-notes/vX.Y.Z.md` 创建/更新 GitHub Release；
+5. 在本文件补充本轮开发与验证记录。
+
+---
+
+## 2026-12-16 — v1.3.1：`.gil` 试玩崩溃修复、强制鼠标交互、首屏冷启动修复、原生 `aux_pane` 联动与自动 Release
+
+### 已完成变更
+1. **三类 `.gil` 试玩报错修复 + 强制开启鼠标交互** (`lib/gil-parser/save-bridge.mjs` 等)：
+   - `normalizeSimulatorVarType`：`GUID`/`GUIDList` → `Guid`/`GuidList`，过滤 `Faction` 等上游不支持类型，修复 `unsupported custom variable type: GUID`。
+   - `applySimulatorLuaCompatShim` 升级为词法感知语句级垫片，修复内联/分号 `.imageType = ...`（`OnStart: cannot set imageType, no such field`）与 `.horizontalAlignment`/`.verticalAlignment = 0|1|2` 数字赋值（`undefined at $.scene.changed[0].horizontalAlignment`），回写 100% 无损还原。
+   - 新增默认开启的 `forceShowCursor = true`（含合并多服务端容器），确保真机依赖服务端开光标的 `.gil` 在模拟器中始终可鼠标交互。
+2. **首屏冷启动并发 `ECONNREFUSED` 自愈** (`sidecars/web/main.mjs`)：
+   - `ensureWebBackendForWorkspace` 引入 `readyPromise` 并发去重与空闲端口探测，代理层增加 `ECONNREFUSED` 自动重拉重试与 2 秒自动刷新提示页，首次打开无需再点「初始化实例」。
+3. **原生 Antigravity `aux_pane` 分屏联动** (`lib/gil-workbench/studio-app-html.mjs`, `lib/router/app-handlers.mjs`, `lib/router/tool-definitions.mjs`)：
+   - 移除无法在 MCP 进程访问本地 `ConversationService` 的自建对话侧栏，改为顶栏 **🔄 同步编辑器**（`reload_editor`）与 **📎 附带存档到对话**（`ui/update-model-context` 上下文胶囊，`global` 模式提供分屏引导）。
+4. **上游技能同步与自动 Release** (`skills/UPSTREAM_LOCK.json`, `.github/workflows/release.yml`, `docs/release-notes/v1.3.1.md`)：
+   - 同步上游技能至 `simSha: d2f0f4612f` / `imgSha: 4989b9a184`（上游 npm 运行时已出 `1.0.1`/`1.0.2`，暂保持 `RUNTIME_LOCK.json` 锁定 `0.7.2` 待专项兼容验证）。
+   - 新增 `.github/workflows/release.yml` 与 `docs/release-notes/v1.3.1.md`，固化中文发行版格式。
+
+### 验证记录
+- 真实 `beyond-simulator-web` 试玩回归：`多人合作四款小玩法.gil`、`2D多人联机横板派对.gil`、`绘画奇域2d版.gil` 全部 `load=true / start=true / step=true / mountErr=0 / luaErr=0`。
+- 冷启动并发实测：6 路并发首屏 `/editor` 请求 6/6 `200 OK`。
+- `node --test ./tests/gil-parser.test.mjs`：14/14 全部通过；已同步本地插件并推送 `v1.3.1`。
+
+---
+
 ## 2026-12-15 — `.gil` 工作台交互重构、两步暂存导出、8 合 1 工具收口、上游反代修复与多实例隔离
 
 ### 已完成变更
