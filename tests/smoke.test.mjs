@@ -17,6 +17,7 @@ import {
   wrapContainer,
 } from '../lib/gil-parser/index.mjs';
 import { checkRuntimeCompatibility, satisfiesRange } from '../lib/runtime-lock.mjs';
+import { renderStudioAppHtml } from '../lib/gil-workbench/studio-app-html.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
@@ -496,6 +497,12 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.ok(existsSync(extRes.structuredContent.giaPath));
     assert.ok(existsSync(extRes.structuredContent.savePath));
     assert.ok(existsSync(extRes.structuredContent.bridgePath));
+
+    // Verify reset_instance resets write-back & export panel controls in studio-app-html
+    const studioHtml = renderStudioAppHtml({ proxyOrigin: 'http://127.0.0.1:4173' });
+    assert.ok(studioHtml.includes("injectOutName.value = ''"));
+    assert.ok(studioHtml.includes("injectCalMode.value = 'safe'"));
+    assert.ok(studioHtml.includes('chkForceGuid.checked = false'));
 
     // Verify visual .gil workbench unified app_gil_workbench tool: target switch, provenance detection, readonly context
     const setTargetRes = await rpc('tools/call', {
