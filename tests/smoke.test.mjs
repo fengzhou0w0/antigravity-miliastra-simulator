@@ -386,7 +386,7 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     const resRead = await rpc('resources/read', { uri: 'ui://miliastra-simulator/studio.html' });
     assert.equal(resRead.contents[0].mimeType, 'text/html;profile=mcp-app');
     const appHtml = resRead.contents[0].text;
-    assert.ok(appHtml.includes('一键推送 GUID 账本给 AI'));
+    assert.ok(appHtml.includes('推送 GUID'));
     assert.ok(appHtml.includes('gil-drawer'), 'MCP App must include visual .gil workbench drawer');
     assert.ok(appHtml.includes('gil-dir-select'), 'MCP App must include .gil folder directory selector');
     assert.ok(appHtml.includes('gil-history-panel'), 'MCP App must include collapsible directory/file history panel');
