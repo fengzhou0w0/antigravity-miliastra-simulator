@@ -42,7 +42,7 @@
   - 设置环境变量 `QXQY_DISABLE_MODS=1`（或逗号分隔的 Mod ID）可强制禁用全部或指定 Mod，便于与上游原版做 A/B 对照。
 - **内置 Mod**：
   - `mask-enable-fill`（`v1.1.0`）：在 `play-renderer.js` 的图片遮罩管线（`tw`/`Jv`/`Zv`/`Qv`/`ew`/`jf`/`Xf`）中补回并应用 `fillType` / `fillAmount` 裁剪，修复 `Radial90` 等带填充裁剪的图片遮罩显示为完整轮廓的渲染缺陷。
-  - `nonmask-primitive-radial90`（`v1.0.0`）：针对上游与千星实机渲染的差异，跳过非遮罩内置图形（`StaticReference` 且 `100001..100200`）的 `Radial90` 扇形裁切，修复角色立绘额头刘海与蓝色星芒/菱形发饰被误裁的问题（可在顶栏 Mod 菜单随时勾选关闭）。
+  - `nonmask-primitive-radial90`（`v1.0.0`）：针对上游与千星实机渲染的差异，跳过非遮罩内置图形（`StaticReference` 且 `100001..100200`）的 `Radial90` 扇形裁切，修复非遮罩内置图元被误裁导致局部缺失的问题（可在顶栏 Mod 菜单随时勾选关闭）。
 
 ---
 

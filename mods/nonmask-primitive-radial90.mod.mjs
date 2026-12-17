@@ -8,7 +8,7 @@ export default {
   type: 'asset',
   targetPackage: 'beyond-simulator-web',
   targetVersions: '>=1.0.0 <2.0.0',
-  description: '跳过非遮罩内置图形（100001..100200）的 Radial90 扇形裁切，修复额头刘海与蓝色发饰被误裁的问题。',
+  description: '跳过非遮罩内置图形（100001..100200）的 Radial90 扇形裁切，修复非遮罩内置图元被误裁导致局部缺失的问题。',
 
   match(reqPath) {
     return reqPath === '/play-renderer.js' || reqPath.endsWith('/play-renderer.js');
