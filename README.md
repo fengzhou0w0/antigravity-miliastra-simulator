@@ -24,6 +24,24 @@
 | **零出站 HTML 原型** | `browser` 子代理冒烟预检 + `generative_ui` 侧边栏独立 HTML Artifact | 聊天侧栏即点即玩，规则调整同步回写 GDD |
 | **原生 Orchestrator 编排** | `skills/qxqy-game-studio/workflows/qxqy_studio_pipeline.py` | 基于 `run_workflow` 驱动独立无历史上下文完成 1A 卡片两步盲审、Step 3/4 并行规格与 Step 6 真黑盒玩家盲测 |
 | **2D 美术自动化闭环** | 内置 `css-builder` / `svg-builder` / `asset-selector` 三大 Skill + `browser` 子代理 | 全自动驱动 `qx.070077.xyz`（WebMCP 拼图）与 `qx-img.070077.xyz`（16 核图元拟合 + 经典/超限 GIA 转换） |
+| **非侵入式运行时 Mod 机制** | `mods/` 热补丁引擎 + Sidecar 代理注入 + 顶栏 `Mod` 下拉开关 | 不修改 `node_modules` 上游文件，支持 `asset` 资源热补丁与 `client-script` 同源脚本注入；支持顶栏勾选即时启停、持久化状态与一键 A/B 对照 |
+
+---
+
+## 非侵入式模拟器 Mod（热补丁）机制
+
+为保证上游包（`beyond-simulator-web` / `beyond-simulator-mcp`）磁盘文件的完整性（不直接修改 `node_modules`，不破坏 `npm` 校验与版本升级），插件通过 `sidecars/web/main.mjs` 的本地代理层实现了运行时 Mod 机制（详见 [mods/MODDING.md](./mods/MODDING.md)）：
+
+- **目录与加载**：所有 Mod 位于 `mods/*.mod.mjs`，由 [mods/index.mjs](./mods/index.mjs) 在 Sidecar 启动时自动发现并加载，开关状态持久化至 `PLUGIN_DATA/mods-state.json`。
+- **两种 Mod 类型**：
+  1. `type: 'asset'`：拦截并热修补上游静态资源（如 `/play-renderer.js`），自动剥离协商缓存头并附带 `x-qxqy-mods` 响应头，若锚点不匹配则安全降级（`anchor_not_found`）。
+  2. `type: 'client-script'`：通过同源端点 `/__qxqy_mod/<id>.js` 下发（满足 `script-src 'self'` CSP），自动注入 `/editor` 或 `/editor/play` 页面。
+- **UI 开关与可观测**：
+  - 模拟器顶部工具栏「实例」按钮左侧提供 **Mod** 按钮，点击可展开/收起 Mod 下拉列表，逐行勾选控制是否生效并自动刷新模拟器视图；
+  - 访问 `GET /__qxqy_mods` 可实时查看所有 Mod 的加载状态、命中次数与降级原因；
+  - 设置环境变量 `QXQY_DISABLE_MODS=1`（或逗号分隔的 Mod ID）可强制禁用全部或指定 Mod，便于与上游原版做 A/B 对照。
+- **内置 Mod**：
+  - `mask-enable-fill`（`v1.1.0`）：在 `play-renderer.js` 的图片遮罩管线（`tw`/`Jv`/`Zv`/`Qv`/`ew`/`jf`/`Xf`）中补回并应用 `fillType` / `fillAmount` 裁剪，修复 `Radial90` 等带填充裁剪的图片遮罩显示为完整轮廓的渲染缺陷。
 
 ---
 
@@ -116,7 +134,7 @@ npm run install:unix
 ## 运行自动化测试
 
 ```bash
-# 全量单元测试 + 真实 MCP/Sidecar 冒烟回归（20 项）
+# 全量单元测试 + 真实 MCP/Sidecar 冒烟回归（22 项）
 npm test
 
 # 可选：对本地真实 7.2.0 .gil 样本库执行无损往返回归
