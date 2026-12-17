@@ -2,6 +2,31 @@
 
 All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliastra-simulator`) will be documented in this file.
 
+## [1.4.2] - 2026-12-17
+
+### Fixed
+- **Save-Level Lua Readonly Audit (`lib/gil-parser/lua-readonly-audit.mjs`)**:
+  - Fixed `auditGilLuaReferences` reading `save.scripts` instead of `save.assets.scripts` when auditing `.save.json` archives, ensuring `serverGet`/`serverSend` typo checks scan inline simulator scripts properly.
+- **UI Inject Diff Preview Contract (`lib/gil-parser/gia-diff.mjs`)**:
+  - Fixed `computeGilUiInjectDiff` reading non-existent `guidRemapLedger.entries` and stale `kindName`/`scriptIds` widget properties; now maps `controlChanges` + `scriptChanges` and `primaryKind` / `mountedScriptIds` accurately.
+- **Studio Context Attachment & UI Controls (`lib/gil-workbench/studio-app-html.mjs`)**:
+  - Fixed `btnAttachCtx` reading `wbState.workspace` instead of `wbState.activeWorkspace`, restoring instance workspace paths in attached chat context capsules.
+  - Synced `btnDeleteSave.disabled` with whether the selected save resides under `gil-extracted/`, used `copyText()` fallback in `sendPromptToChat`, and aligned app version metadata.
+- **Hook Engine Gate A Hardening (`scripts/qxqy-hook-engine.mjs`)**:
+  - Normalized `read_file` path argument aliases (`Path`/`path`/`filePath`/`TargetFile`/`AbsolutePath`) with `path.resolve()` prefix validation to block `..` traversal bypasses, guarded stdin JSON parsing, and cleaned up temporary files on atomic write fallback.
+- **Protobuf Varint Safety (`lib/gil-parser/protobuf.mjs`)**:
+  - Added upper-bound validation for protobuf field numbers and preserved `BigInt` for packed varints exceeding `Number.MAX_SAFE_INTEGER`.
+
+### Security & Performance
+- **Workbench State Caching & Atomic Persistence (`lib/gil-workbench/state.mjs`, `lib/router/app-handlers.mjs`)**:
+  - Added `(path, mtimeMs, size)` LRU cache (max 32 entries) to `summarizeGilFile`, removed redundant duplicate `buildGilWorkbenchState` calls in `app_gil_workbench_state`, and upgraded `writeWorkbenchStore` to atomic temp-file rename with cleanup.
+- **Sidecar Proxy Hardening & Idle Reclamation (`sidecars/web/main.mjs`, `lib/router/app-handlers.mjs`)**:
+  - Added per-process `X-QXQY-Token` CSRF protection for `/__qxqy_proxy_reset_instance` and `/__qxqy_proxy_save_download`, restricted `reset_instance` workspaces to registered instances, validated download filenames against `.`/`..`, added 30-minute idle web backend reclamation, and destroyed upstream requests on client disconnect.
+- **MCP Router Reliability (`bin/mcp-workspace-router.mjs`)**:
+  - Added configurable RPC timeout (`QXQY_RPC_TIMEOUT_MS`, default 60s), cleared rejected `readyPromise` on initialization failure, and deduplicated handle route resolution.
+- **Installer Parity (`scripts/install.ps1`, `lib/runtime-lock.mjs`)**:
+  - Aligned `install.ps1` to clean `bin` and `sidecars` directories before copying (matching `install.sh`), and updated CLI example version comments in `runtime-lock.mjs`.
+
 ## [1.4.1] - 2026-12-16
 
 ### Added

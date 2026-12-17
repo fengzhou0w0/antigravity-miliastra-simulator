@@ -171,6 +171,23 @@ test('2. Hook engine enforces all 5 gates and respects .qxqy-gates.json override
     }, { PLUGIN_DATA: dataDir });
     assert.equal(blindReadLua.decision, 'deny');
 
+    // Gate A must also block lowercase `path` and path-traversal attempts via `/.gemini/antigravity/mcp/..`
+    const blindReadLower = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-blind',
+      workspacePaths: [ws],
+      toolCall: { name: 'read_file', args: { path: join(ws, 'main.lua') } },
+    }, { PLUGIN_DATA: dataDir });
+    assert.equal(blindReadLower.decision, 'deny');
+
+    const blindReadTraversal = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-blind',
+      workspacePaths: [ws],
+      toolCall: { name: 'read_file', args: { Path: '/tmp/.gemini/antigravity/mcp/../../../../main.lua' } },
+    }, { PLUGIN_DATA: dataDir });
+    assert.equal(blindReadTraversal.decision, 'deny');
+
     const blindClickByName = runHook({
       hookEventName: 'PreToolUse',
       conversationId: 'conv-blind',

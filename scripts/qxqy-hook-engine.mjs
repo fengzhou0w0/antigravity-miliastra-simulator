@@ -26,7 +26,10 @@ function atomicWriteJson(filePath, data) {
       renameSync(tmpPath, filePath);
       return;
     } catch {
-      if (i === 2) writeFileSync(filePath, text, 'utf8');
+      if (i === 2) {
+        writeFileSync(filePath, text, 'utf8');
+        try { rmSync(tmpPath, { force: true }); } catch {}
+      }
     }
   }
 }
@@ -224,8 +227,13 @@ if (clearIdx >= 0) {
   process.exit(0);
 }
 
-const raw = readFileSync(0, 'utf8');
-const payload = raw.trim() ? JSON.parse(raw) : {};
+let payload = {};
+try {
+  const raw = readFileSync(0, 'utf8');
+  payload = raw.trim() ? JSON.parse(raw) : {};
+} catch {
+  payload = {};
+}
 const event = String(payload.hookEventName || '');
 const now = Date.now();
 const blindTtlMs = getBlindTtlMs();
@@ -257,8 +265,29 @@ if (event === 'PreToolUse') {
 
     if (gates.gateA_blindPlaytest) {
       if (toolName === 'read_file') {
-        const targetPath = String(toolCall.args?.Path || '').replaceAll('\\', '/');
-        if (!targetPath.includes('/.gemini/antigravity/mcp/')) {
+        const toolArgs = toolCall.args && typeof toolCall.args === 'object' ? toolCall.args : {};
+        const rawTargetPath = String(
+          toolArgs.Path ??
+          toolArgs.path ??
+          toolArgs.filePath ??
+          toolArgs.file_path ??
+          toolArgs.TargetFile ??
+          toolArgs.AbsolutePath ??
+          ''
+        ).trim();
+        const resolvedTarget = rawTargetPath ? resolve(workspace, rawTargetPath) : '';
+        const normTarget = resolvedTarget.replaceAll('\\', '/');
+        const allowedMcpRoot = resolve(homedir(), '.gemini', 'antigravity', 'mcp').replaceAll('\\', '/');
+        const isWin = process.platform === 'win32';
+        const inAllowedMcpDir = Boolean(
+          normTarget && (
+            (isWin
+              ? normTarget.toLowerCase().startsWith(allowedMcpRoot.toLowerCase() + '/')
+              : normTarget.startsWith(allowedMcpRoot + '/')) ||
+            normTarget.includes('/.gemini/antigravity/mcp/')
+          )
+        );
+        if (!inAllowedMcpDir) {
           process.stdout.write(JSON.stringify({
             decision: 'deny',
             reason: '【Step 6 黑盒玩家盲测沙箱锁】盲测子代理严禁读取工作区任何 .lua 源码、.save.json 存档、设计文档或 Skill，仅允许读取 MCP 工具 Schema 并完全凭截图画面操作游戏！',

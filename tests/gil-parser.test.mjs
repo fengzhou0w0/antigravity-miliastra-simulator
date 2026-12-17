@@ -13,6 +13,7 @@ import {
   GIL_SCRIPT_GUID_MAX,
   GIL_SCRIPT_GUID_MIN,
   WIRE_TYPE,
+  auditGilLuaReferences,
   auditLuaAgainstReadonlyContext,
   applySimulatorLuaCompatShim,
   buildGiaFromGilUnits,
@@ -21,6 +22,7 @@ import {
   buildSimulatorBridgeManifest,
   calibrateLuaSourceGuids,
   catalogGilUiUnits,
+  computeGilUiInjectDiff,
   convertGiaToSimulatorSave,
   encodeField,
   encodePackedVarints,
@@ -2193,4 +2195,75 @@ test('16. Upstream 1.0.x conversion upgrades: variables.defs, signalSchemas, pla
   assert.equal(save.serverLogic.playerCount, 6);
   assert.ok(save.serverLogic.variables.defs.some(d => d.name === 'origin_vec' && d.type === 'Vector3' && d.default.x === 3.5));
   assert.ok(save.serverLogic.variables.defs.some(d => d.name === 'wave_ids' && d.type === 'IntList' && d.default.length === 3));
+});
+
+test('17. v1.4.2 review regressions: auditGilLuaReferences reads assets.scripts & computeGilUiInjectDiff maps ledger/kinds', () => {
+  const f4Prefabs = encodeField(
+    1,
+    WIRE_TYPE.LEN,
+    Buffer.concat([
+      encodeField(1, WIRE_TYPE.VARINT, 1001),
+      encodeField(2, WIRE_TYPE.LEN, 'StagePrefab'),
+      encodeField(
+        7,
+        WIRE_TYPE.LEN,
+        Buffer.concat([
+          encodeField(1, WIRE_TYPE.VARINT, 1),
+          encodeField(
+            11,
+            WIRE_TYPE.LEN,
+            encodeField(1, WIRE_TYPE.LEN, Buffer.concat([
+              encodeField(2, WIRE_TYPE.LEN, 'gold_count'),
+              encodeField(3, WIRE_TYPE.VARINT, 3),
+            ]))
+          ),
+        ])
+      ),
+    ])
+  );
+  const gilBuf = wrapContainer(
+    Buffer.concat([
+      encodeField(1, WIRE_TYPE.VARINT, 1073741841),
+      encodeField(2, WIRE_TYPE.LEN, 'AuditDiffStage'),
+      encodeField(4, WIRE_TYPE.LEN, f4Prefabs),
+    ]),
+    { kind: CONTAINER_KIND.GIL }
+  );
+
+  const tmpDir = mkdtempSync(join(tmpdir(), 'qxqy-v142-reg-'));
+  try {
+    const savePath = join(tmpDir, 'demo.save.json');
+    writeFileSync(
+      savePath,
+      JSON.stringify({
+        assets: {
+          scripts: [
+            {
+              id: 's1',
+              name: 'main.lua',
+              path: 'main.lua',
+              source: 'local a = serverGet("gold_count")\nlocal b = serverGet("gold_cuont")\n',
+            },
+          ],
+        },
+      }),
+      'utf8'
+    );
+    const audit = auditGilLuaReferences(gilBuf, { savePath });
+    assert.equal(audit.summary.filesScanned, 1);
+    assert.equal(audit.summary.issueCount, 1);
+    assert.equal(audit.issues[0].name, 'gold_cuont');
+    assert.ok(audit.issues[0].suggestions.includes('gold_count'));
+
+    const ledger = buildGuidRemapLedger({
+      widgetChanges: [{ controlName: 'PanelA', role: 'child', kind: 'container', oldGuid: 1073741850, newGuid: 1073741950 }],
+      scriptChanges: [{ relPath: 'main.lua', oldGuid: 1073741860, newGuid: 1073741960 }],
+    });
+    const diff = computeGilUiInjectDiff(gilBuf, gilBuf, { guidRemapLedger: ledger });
+    assert.equal(diff.summary.guidRemapCount, 2);
+    assert.equal(diff.guidRemaps[0].oldGuid, 1073741850);
+    assert.equal(diff.guidRemaps[1].kind, 'script');
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
