@@ -22,6 +22,7 @@ import { handleAppToolCall } from '../lib/router/app-handlers.mjs';
 const STUDIO_RESOURCE_URI = 'ui://miliastra-simulator/studio.html';
 const SUPPORTED_PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const IDLE_TTL_MS = 30 * 60 * 1000; // Reclaim idle workspace backends with no active handles after 30 min
+const RPC_TIMEOUT_MS = Math.max(5000, Number(process.env.QXQY_RPC_TIMEOUT_MS) || 60000);
 
 function argValue(flag, fallback = '') {
   const idx = process.argv.indexOf(flag);
@@ -212,8 +213,9 @@ class BackendProcess {
         try {
           const msg = JSON.parse(line);
           if (msg.id !== undefined && this.pending.has(msg.id)) {
-            const { resolve: res, reject: rej } = this.pending.get(msg.id);
+            const { resolve: res, reject: rej, timer } = this.pending.get(msg.id);
             this.pending.delete(msg.id);
+            if (timer) clearTimeout(timer);
             if (msg.error) rej(Object.assign(new Error(msg.error.message || 'Backend RPC error'), { code: msg.error.code }));
             else res(msg.result);
           }
@@ -223,7 +225,10 @@ class BackendProcess {
 
     this.child.on('error', err => {
       const hint = `Failed to start beyond-simulator-mcp (${err.message}). Please run: npm install -g beyond-simulator-mcp beyond-simulator-web`;
-      for (const [, pendingReq] of this.pending) pendingReq.reject(new Error(hint));
+      for (const [, pendingReq] of this.pending) {
+        if (pendingReq.timer) clearTimeout(pendingReq.timer);
+        pendingReq.reject(new Error(hint));
+      }
       this.pending.clear();
       backends.delete(this.wsKey);
     });
@@ -235,6 +240,7 @@ class BackendProcess {
       }
       const detail = this.stderrTail.trim() ? ` | stderr: ${this.stderrTail.trim()}` : '';
       for (const [, pendingReq] of this.pending) {
+        if (pendingReq.timer) clearTimeout(pendingReq.timer);
         pendingReq.reject(new Error(`beyond-simulator-mcp (${this.workspace}) exited with code ${code}${detail}`));
       }
       this.pending.clear();
@@ -246,11 +252,16 @@ class BackendProcess {
       this.readyPromise = this.request('initialize', {
         protocolVersion: negotiatedProtocol,
         capabilities: {},
-        clientInfo: { name: 'antigravity-miliastra-simulator-router', version: '1.0.0' },
-      }).then(res => {
-        this.notify('notifications/initialized', {});
-        return res;
-      });
+        clientInfo: { name: 'antigravity-miliastra-simulator-router', version: '1.4.2' },
+      })
+        .then(res => {
+          this.notify('notifications/initialized', {});
+          return res;
+        })
+        .catch(err => {
+          this.readyPromise = null;
+          throw err;
+        });
     }
     return this.readyPromise;
   }
@@ -265,10 +276,18 @@ class BackendProcess {
     this.lastUsedAt = Date.now();
     const id = this.nextRpcId++;
     return new Promise((res, rej) => {
-      this.pending.set(id, { resolve: res, reject: rej });
+      const timer = setTimeout(() => {
+        if (this.pending.has(id)) {
+          this.pending.delete(id);
+          rej(new Error(`Backend RPC timeout (${method}) after ${RPC_TIMEOUT_MS}ms`));
+        }
+      }, RPC_TIMEOUT_MS);
+      timer.unref?.();
+      this.pending.set(id, { resolve: res, reject: rej, timer });
       try {
         this.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
       } catch (err) {
+        clearTimeout(timer);
         this.pending.delete(id);
         rej(err);
       }
@@ -327,6 +346,19 @@ function getActiveWorkspaceInfo() {
   };
 }
 
+function resolveHandleRoute(incomingHandle, info) {
+  let route = handleTable.get(incomingHandle);
+  if (!route && incomingHandle.includes(':')) {
+    const [wsKey, rawHandle] = incomingHandle.split(':', 2);
+    const existing = backends.get(wsKey);
+    if (existing) route = { wsKey, rawHandle, workspace: existing.workspace };
+  }
+  if (!route) {
+    route = { wsKey: wsKeyFor(info.workspace), rawHandle: incomingHandle, workspace: info.workspace };
+  }
+  return route;
+}
+
 const routerExtraTools = buildRouterExtraTools(STUDIO_RESOURCE_URI);
 
 function send(msg) {
@@ -352,7 +384,7 @@ async function handleRpc(req) {
         tools: { listChanged: false },
         resources: { listChanged: false },
       },
-      serverInfo: { name: 'miliastra-simulator-router', version: '1.0.0' },
+      serverInfo: { name: 'miliastra-simulator-router', version: '1.4.2' },
       instructions:
         'Dynamic multi-workspace router for beyond-simulator-mcp. Automatically binds to the active Antigravity workspace via hooks.json. Handles are namespaced as ws-<hash>:project-<n>. Always call qxqy_project_save + qxqy_preview_open after patching to refresh the Web preview.',
     };
@@ -592,15 +624,7 @@ async function handleRpc(req) {
 
       if (typeof args.handle === 'string' && args.handle.trim()) {
         const incomingHandle = args.handle.trim();
-        let route = handleTable.get(incomingHandle);
-        if (!route && incomingHandle.includes(':')) {
-          const [wsKey, rawHandle] = incomingHandle.split(':', 2);
-          const existing = backends.get(wsKey);
-          if (existing) route = { wsKey, rawHandle, workspace: existing.workspace };
-        }
-        if (!route) {
-          route = { wsKey: wsKeyFor(info.workspace), rawHandle: incomingHandle, workspace: info.workspace };
-        }
+        const route = resolveHandleRoute(incomingHandle, info);
         const backend = backends.get(route.wsKey) || await getBackendForWorkspace(route.workspace, info.raw);
 
         const getRes = await backend.request('tools/call', {
@@ -719,15 +743,7 @@ async function handleRpc(req) {
     if (typeof args.handle === 'string' && args.handle.trim()) {
       const incomingHandle = args.handle.trim();
       const info = getActiveWorkspaceInfo();
-      let route = handleTable.get(incomingHandle);
-      if (!route && incomingHandle.includes(':')) {
-        const [wsKey, rawHandle] = incomingHandle.split(':', 2);
-        const existing = backends.get(wsKey);
-        if (existing) route = { wsKey, rawHandle, workspace: existing.workspace };
-      }
-      if (!route) {
-        route = { wsKey: wsKeyFor(info.workspace), rawHandle: incomingHandle, workspace: info.workspace };
-      }
+      const route = resolveHandleRoute(incomingHandle, info);
       const backend = backends.get(route.wsKey) || await getBackendForWorkspace(route.workspace, info.raw);
       const forwardedArgs = { ...args, handle: route.rawHandle };
       if (forwardedArgs.path) forwardedArgs.path = normalizeRelativeArg(backend.workspace, forwardedArgs.path);

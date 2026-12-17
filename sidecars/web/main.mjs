@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Antigravity Sidecar & Loopback Same-Origin CSP Proxy for beyond-simulator-web
 import { spawn, execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 
@@ -19,8 +20,10 @@ mkdirSync(defaultScratch, { recursive: true });
 
 const wsStateFile = join(dataDir, 'workspaces.json');
 const wbStateFile = join(dataDir, 'gil-workbench.json');
-const webInstances = new Map(); // realWsPath -> { port, proc }
+const webInstances = new Map(); // realWsPath -> { port, proc, ready, readyPromise, lastUsedAt }
 let nextBackendPort = Number(process.env.QXQY_BACKEND_BASE_PORT || 4181);
+const SIDECAR_CSRF_TOKEN = randomBytes(16).toString('hex');
+const WEB_IDLE_TTL_MS = 30 * 60 * 1000;
 
 const SESSION_SHIM_JS = `(function(){
   try {
@@ -137,7 +140,10 @@ const DOWNLOAD_SHIM_JS = `(function(){
           .then(function(ab){
             return fetch('/__qxqy_proxy_save_download', {
               method: 'POST',
-              headers: { 'content-type': 'application/json' },
+              headers: {
+                'content-type': 'application/json',
+                'x-qxqy-token': ${JSON.stringify(SIDECAR_CSRF_TOKEN)}
+              },
               body: JSON.stringify({ filename: filename, base64: bufToBase64(ab) })
             });
           })
@@ -204,7 +210,10 @@ function writeState(mutator) {
       renameSync(tmp, wsStateFile);
       return;
     } catch {
-      if (i === 2) writeFileSync(wsStateFile, text, 'utf8');
+      if (i === 2) {
+        writeFileSync(wsStateFile, text, 'utf8');
+        try { rmSync(tmp, { force: true }); } catch {}
+      }
     }
   }
 }
@@ -323,6 +332,7 @@ async function ensureWebBackendForWorkspace(realWs) {
   if (existing) {
     const alive = existing.proc && existing.proc.exitCode === null && !existing.proc.killed;
     if (alive) {
+      existing.lastUsedAt = Date.now();
       if (!existing.ready && existing.readyPromise) {
         const ok = await existing.readyPromise;
         if (ok && webInstances.get(realWs) === existing) return existing.port;
@@ -337,7 +347,7 @@ async function ensureWebBackendForWorkspace(realWs) {
 
   let resolveReady;
   const readyPromise = new Promise(r => { resolveReady = r; });
-  const record = { port: 0, proc: null, ready: false, readyPromise };
+  const record = { port: 0, proc: null, ready: false, readyPromise, lastUsedAt: Date.now() };
   webInstances.set(realWs, record);
 
   try {
@@ -381,10 +391,51 @@ async function ensureWebBackendForActiveWorkspace() {
   return ensureWebBackendForWorkspace(realWs);
 }
 
+function normalizeKnownWorkspacePath(p) {
+  let resolved = resolve(p);
+  try {
+    if (existsSync(resolved)) resolved = realpathSync(resolved);
+  } catch {}
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+function getKnownWorkspacesSet() {
+  const known = new Set();
+  known.add(normalizeKnownWorkspacePath(defaultScratch));
+  const state = readState();
+  if (typeof state.activeWorkspace === 'string' && state.activeWorkspace.trim()) {
+    known.add(normalizeKnownWorkspacePath(state.activeWorkspace));
+  }
+  if (state.byConversation && typeof state.byConversation === 'object') {
+    for (const ws of Object.values(state.byConversation)) {
+      if (typeof ws === 'string' && ws.trim()) {
+        known.add(normalizeKnownWorkspacePath(ws));
+      }
+    }
+  }
+  try {
+    if (existsSync(wbStateFile)) {
+      const wb = JSON.parse(readFileSync(wbStateFile, 'utf8'));
+      if (Array.isArray(wb?.instances)) {
+        for (const inst of wb.instances) {
+          if (inst && typeof inst.workspace === 'string' && inst.workspace.trim()) {
+            known.add(normalizeKnownWorkspacePath(inst.workspace));
+          }
+        }
+      }
+    }
+  } catch {}
+  return known;
+}
+
 async function resetWebBackendForWorkspace(targetWorkspace = null) {
   let realWs = resolveActiveInstanceWorkspace();
   if (typeof targetWorkspace === 'string' && targetWorkspace.trim()) {
     const absTarget = resolve(targetWorkspace.trim());
+    const known = getKnownWorkspacesSet();
+    if (!known.has(normalizeKnownWorkspacePath(absTarget))) {
+      throw Object.assign(new Error(`Forbidden: unknown workspace ${absTarget}`), { statusCode: 403 });
+    }
     mkdirSync(absTarget, { recursive: true });
     realWs = realpathSync(absTarget);
   }
@@ -469,6 +520,11 @@ function createProxyServer() {
 
     // Reset & restart the beyond-simulator-web backend for the specified (or active) instance workspace
     if (req.method === 'POST' && reqPath === '/__qxqy_proxy_reset_instance') {
+      if (req.headers['x-qxqy-token'] !== SIDECAR_CSRF_TOKEN) {
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Forbidden: invalid x-qxqy-token' }));
+        return;
+      }
       try {
         const raw = await readRequestBody(req, 1024 * 1024);
         const body = raw.length > 0 ? JSON.parse(raw.toString('utf8')) : {};
@@ -476,7 +532,8 @@ function createProxyServer() {
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify(result));
       } catch (err) {
-        res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
+        const status = err?.statusCode || 500;
+        res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
       }
       return;
@@ -484,12 +541,20 @@ function createProxyServer() {
 
     // Receive blob/data downloads intercepted from sandboxed MCP App iframe and persist to <activeWorkspace>/exports/
     if (req.method === 'POST' && reqPath === '/__qxqy_proxy_save_download') {
+      if (req.headers['x-qxqy-token'] !== SIDECAR_CSRF_TOKEN) {
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Forbidden: invalid x-qxqy-token' }));
+        return;
+      }
       try {
         const raw = await readRequestBody(req);
         const body = JSON.parse(raw.toString('utf8'));
-        const safeName = basename(String(body?.filename || 'qxqy-export.bin'))
+        let safeName = basename(String(body?.filename || 'qxqy-export.bin'))
           .replace(/[\\/:*?"<>|]/g, '_')
-          .trim() || 'qxqy-export.bin';
+          .trim();
+        if (!safeName || safeName === '.' || safeName === '..') {
+          safeName = 'qxqy-export.bin';
+        }
         const dataBuf = Buffer.from(String(body?.base64 || ''), 'base64');
         const activeWs = resolveActiveInstanceWorkspace();
         const exportsDir = join(activeWs, 'exports');
@@ -591,6 +656,9 @@ function createProxyServer() {
         res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
         res.end(`beyond-simulator-web 正在启动或未安装（请运行 npm i -g beyond-simulator-web）：${err.message}`);
       });
+      req.once('close', () => {
+        if (!res.writableEnded) upstreamReq.destroy();
+      });
       req.pipe(upstreamReq);
     };
 
@@ -610,15 +678,33 @@ const fixedPort = Number(process.env.QXQY_PROXY_PORT || 4173);
 const fixedServer = createProxyServer();
 fixedServer.on('error', () => {}); // Yield silently if 4173 is already occupied
 fixedServer.listen(fixedPort, '127.0.0.1', () => {
-  writeState(s => { s.proxyOrigin = `http://127.0.0.1:${fixedPort}`; });
+  writeState(s => {
+    s.proxyOrigin = `http://127.0.0.1:${fixedPort}`;
+    s.proxyToken = SIDECAR_CSRF_TOKEN;
+  });
 });
 
 // 2. Antigravity Sidecar managed port (for sidecar://beyond-simulator/web/)
 const sidecarPort = Number(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || 0);
 if (sidecarPort > 0 && sidecarPort !== fixedPort) {
   const sidecarServer = createProxyServer();
-  sidecarServer.listen(sidecarPort, '127.0.0.1');
+  sidecarServer.listen(sidecarPort, '127.0.0.1', () => {
+    writeState(s => { s.proxyToken = SIDECAR_CSRF_TOKEN; });
+  });
 }
+
+setInterval(() => {
+  const now = Date.now();
+  let activeWs = '';
+  try { activeWs = resolveActiveInstanceWorkspace(); } catch {}
+  for (const [ws, record] of webInstances.entries()) {
+    if (ws === activeWs) continue;
+    if (now - (record.lastUsedAt || 0) > WEB_IDLE_TTL_MS) {
+      webInstances.delete(ws);
+      killWebProc(record.proc).catch(() => {});
+    }
+  }
+}, 5 * 60 * 1000).unref();
 
 function cleanup() {
   for (const { proc } of webInstances.values()) {

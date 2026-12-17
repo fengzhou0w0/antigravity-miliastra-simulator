@@ -806,63 +806,75 @@ test('4. Live Sidecar Loopback Proxy strips frame-ancestors CSP and blocks non-l
     assert.equal(shimRes.status, 200);
     assert.ok(shimRes.body.includes('__qxqy_proxy_save_download'));
 
-    // Verify proxied download endpoint saves .gia to <activeWorkspace>/exports/
-    const postPayload = JSON.stringify({
-      filename: 'test-export.gia',
-      base64: Buffer.from('FAKE_GIA_BYTES', 'utf8').toString('base64'),
-    });
-    const saveRes = await new Promise((resolveReq, rejectReq) => {
-      const req = httpRequest(
-        {
-          host: '127.0.0.1',
-          port: proxyPort,
-          path: '/__qxqy_proxy_save_download',
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            'content-length': Buffer.byteLength(postPayload),
+    const postJson = (path, payloadObj, extraHeaders = {}) => {
+      const payload = JSON.stringify(payloadObj);
+      return new Promise((resolveReq, rejectReq) => {
+        const req = httpRequest(
+          {
+            host: '127.0.0.1',
+            port: proxyPort,
+            path,
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'content-length': Buffer.byteLength(payload),
+              ...extraHeaders,
+            },
           },
-        },
-        res => {
-          let body = '';
-          res.setEncoding('utf8');
-          res.on('data', c => { body += c; });
-          res.on('end', () => resolveReq({ status: res.statusCode, body: JSON.parse(body) }));
-        }
-      );
-      req.on('error', rejectReq);
-      req.write(postPayload);
-      req.end();
+          res => {
+            let body = '';
+            res.setEncoding('utf8');
+            res.on('data', c => { body += c; });
+            res.on('end', () => resolveReq({ status: res.statusCode, body: JSON.parse(body) }));
+          }
+        );
+        req.on('error', rejectReq);
+        req.write(payload);
+        req.end();
+      });
+    };
+
+    const wsStateAfterListen = JSON.parse(readFileSync(join(dataDir, 'workspaces.json'), 'utf8'));
+    const proxyToken = wsStateAfterListen.proxyToken;
+    assert.ok(typeof proxyToken === 'string' && proxyToken.length >= 16, 'workspaces.json must contain proxyToken');
+
+    // Verify missing x-qxqy-token is rejected with 403
+    const unauthSave = await postJson('/__qxqy_proxy_save_download', {
+      filename: 'unauth.gia',
+      base64: Buffer.from('NOPE', 'utf8').toString('base64'),
     });
+    assert.equal(unauthSave.status, 403, 'Missing x-qxqy-token on save_download must return 403');
+
+    const unauthReset = await postJson('/__qxqy_proxy_reset_instance', { workspace: ws });
+    assert.equal(unauthReset.status, 403, 'Missing x-qxqy-token on reset_instance must return 403');
+
+    // Verify proxied download endpoint saves .gia to <activeWorkspace>/exports/
+    const saveRes = await postJson(
+      '/__qxqy_proxy_save_download',
+      {
+        filename: 'test-export.gia',
+        base64: Buffer.from('FAKE_GIA_BYTES', 'utf8').toString('base64'),
+      },
+      { 'x-qxqy-token': proxyToken }
+    );
     assert.equal(saveRes.status, 200);
     assert.equal(saveRes.body.ok, true);
     assert.ok(existsSync(join(ws, 'exports', 'test-export.gia')), 'proxied download must write .gia to workspace/exports');
 
+    // Verify reset rejects unknown workspace with 403 even with valid token
+    const unknownReset = await postJson(
+      '/__qxqy_proxy_reset_instance',
+      { workspace: join(tmp, 'unregistered-ws') },
+      { 'x-qxqy-token': proxyToken }
+    );
+    assert.equal(unknownReset.status, 403, 'Unknown workspace on reset_instance must return 403');
+
     // Verify proxied reset endpoint kills & respawns a fresh beyond-simulator-web backend on a new port
-    const resetPayload = JSON.stringify({ workspace: ws });
-    const resetRes = await new Promise((resolveReq, rejectReq) => {
-      const req = httpRequest(
-        {
-          host: '127.0.0.1',
-          port: proxyPort,
-          path: '/__qxqy_proxy_reset_instance',
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            'content-length': Buffer.byteLength(resetPayload),
-          },
-        },
-        res => {
-          let body = '';
-          res.setEncoding('utf8');
-          res.on('data', c => { body += c; });
-          res.on('end', () => resolveReq({ status: res.statusCode, body: JSON.parse(body) }));
-        }
-      );
-      req.on('error', rejectReq);
-      req.write(resetPayload);
-      req.end();
-    });
+    const resetRes = await postJson(
+      '/__qxqy_proxy_reset_instance',
+      { workspace: ws },
+      { 'x-qxqy-token': proxyToken }
+    );
     assert.equal(resetRes.status, 200);
     assert.equal(resetRes.body.ok, true);
     assert.equal(resetRes.body.restarted, true);
