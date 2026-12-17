@@ -2,6 +2,12 @@
 
 All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliastra-simulator`) will be documented in this file.
 
+## [1.4.3] - 2026-12-17
+
+### Fixed
+- **Sidecar Proxy POST Abort Regression (`sidecars/web/main.mjs`)**:
+  - Switched the upstream abort listener from `req.once('close', ...)` to `res.once('close', ...)` so completed `POST` request bodies (e.g., `/editor/api/play`) no longer prematurely destroy pending upstream requests with `502 socket hang up`.
+
 ## [1.4.2] - 2026-12-17
 
 ### Fixed
