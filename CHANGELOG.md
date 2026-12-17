@@ -2,6 +2,23 @@
 
 All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliastra-simulator`) will be documented in this file.
 
+## [1.4.4] - 2026-12-17
+
+### Added
+- **Non-Intrusive Simulator Mod System (`mods/`, `sidecars/web/main.mjs`)**:
+  - Added the runtime Mod loader (`mods/index.mjs`) and authoring guide (`mods/MODDING.md`) supporting `asset` hot-patches and `client-script` same-origin injections without modifying upstream `node_modules` files.
+  - Added `GET /__qxqy_mods` status inspection, `POST /__qxqy_mods/toggle` runtime enable/disable (with `X-QXQY-Token` protection), `mods-state.json` persistence, and `needsAssetTransform` cache-busting so toggling mods off never serves stale `304` cached assets.
+  - Added `list_mods` and `set_mod_enabled` actions to `app_gil_workbench` (`lib/router/tool-definitions.mjs`, `lib/router/app-handlers.mjs`).
+- **Toolbar Mod Dropdown (`lib/gil-workbench/studio-app-html.mjs`)**:
+  - Added a **Mod** button with an enabled-count badge to the left of the **实例** button, opening a dropdown list where each mod can be toggled via checkbox and immediately refreshes the simulator view.
+- **Built-in `mask-enable-fill` Mod (`mods/mask-enable-fill.mod.mjs` v1.1.0)**:
+  - Restores `fillType` / `fillAmount` / `fillRadial*` metadata on `tw()` synthetic mask nodes from the flat node list and applies `Rv()` fill clipping across `Jv` / `Zv` / `Qv` / `ew` / `jf` / `Xf` in `play-renderer.js`.
+
+### Changed
+- **Documentation & Installers (`README.md`, `scripts/install.ps1`, `scripts/install.sh`)**:
+  - Documented the non-intrusive Mod mechanism in `README.md`.
+  - Included `mods/` in `install.ps1` and `install.sh`, and made `install.ps1` fall back to in-place file overwrite when `sidecars` is locked by a running process.
+
 ## [1.4.3] - 2026-12-17
 
 ### Fixed
