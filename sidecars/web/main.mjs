@@ -656,7 +656,7 @@ function createProxyServer() {
         res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
         res.end(`beyond-simulator-web 正在启动或未安装（请运行 npm i -g beyond-simulator-web）：${err.message}`);
       });
-      req.once('close', () => {
+      res.once('close', () => {
         if (!res.writableEnded) upstreamReq.destroy();
       });
       req.pipe(upstreamReq);
