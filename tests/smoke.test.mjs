@@ -907,6 +907,9 @@ test('10. Mod manager runtime toggle, persistence, and studio UI Mod dropdown', 
     const maskMod = st1.mods.find(m => m.id === 'mask-enable-fill');
     assert.ok(maskMod, 'mask-enable-fill mod must be discovered');
     assert.equal(maskMod.enabled, true);
+    const nonmaskMod = st1.mods.find(m => m.id === 'nonmask-primitive-radial90');
+    assert.ok(nonmaskMod, 'nonmask-primitive-radial90 mod must be discovered');
+    assert.equal(nonmaskMod.enabled, true);
     assert.equal(mm1.needsAssetTransform('/play-renderer.js'), true);
 
     // Disable mod & verify persistence across fresh manager instance

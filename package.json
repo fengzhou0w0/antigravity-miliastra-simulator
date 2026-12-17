@@ -1,6 +1,6 @@
 {
   "name": "antigravity-miliastra-simulator",
-  "version": "1.4.4",
+  "version": "1.4.5",
   "description": "Antigravity 2.0 native plugin bringing full DeepSeek Harness parity (and beyond) for Genshin Impact Miliastra Wonderland 2D+Lua game development.",
   "type": "module",
   "license": "GPL-3.0-or-later",

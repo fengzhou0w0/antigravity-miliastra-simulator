@@ -2,6 +2,16 @@
 
 All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliastra-simulator`) will be documented in this file.
 
+## [1.4.5] - 2026-12-17
+
+### Added
+- **Built-in `nonmask-primitive-radial90` Mod (`mods/nonmask-primitive-radial90.mod.mjs` v1.0.0)**:
+  - Skips `Radial90` fill clipping in `play-renderer.js` `Qw()` for non-mask `StaticReference` built-in shapes (`100001..100200`), fixing missing forehead bangs and star/diamond hairpins while keeping the rule independently toggleable in the toolbar **Mod** dropdown.
+
+### Changed
+- **Documentation & Tests (`README.md`, `tests/smoke.test.mjs`)**:
+  - Documented `nonmask-primitive-radial90` in `README.md` and added smoke test coverage for it in `tests/smoke.test.mjs`.
+
 ## [1.4.4] - 2026-12-17
 
 ### Added
