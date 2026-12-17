@@ -58,13 +58,17 @@ foreach ($f in $TopFiles) {
     }
 }
 
-$Dirs = @("assets", "bin", "lib", "sidecars", "rules", "skills")
+$Dirs = @("assets", "bin", "lib", "mods", "sidecars", "rules", "skills")
 foreach ($d in $Dirs) {
     $srcDir = Join-Path $RepoRoot $d
     $dstDir = Join-Path $TargetDir $d
     if (Test-Path $srcDir) {
-        if ($d -in @("skills", "rules", "assets", "lib", "bin", "sidecars") -and (Test-Path $dstDir)) {
-            Remove-Item -Path $dstDir -Recurse -Force
+        if ($d -in @("skills", "rules", "assets", "lib", "mods", "bin", "sidecars") -and (Test-Path $dstDir)) {
+            try {
+                Remove-Item -Path $dstDir -Recurse -Force -ErrorAction Stop
+            } catch {
+                Write-Host "    Note: $d is in use by a running process; overwriting files in place..." -ForegroundColor Yellow
+            }
         }
         New-Item -ItemType Directory -Force -Path $dstDir | Out-Null
         Copy-Item -Path (Join-Path $srcDir "*") -Destination $dstDir -Recurse -Force

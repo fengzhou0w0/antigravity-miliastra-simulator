@@ -18,6 +18,7 @@ import {
 } from '../lib/gil-parser/index.mjs';
 import { checkRuntimeCompatibility, satisfiesRange } from '../lib/runtime-lock.mjs';
 import { renderStudioAppHtml } from '../lib/gil-workbench/studio-app-html.mjs';
+import { createModManager } from '../mods/index.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
@@ -893,5 +894,50 @@ test('4. Live Sidecar Loopback Proxy strips frame-ancestors CSP and blocks non-l
     });
     await new Promise(r => setTimeout(r, 300));
     rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 });
+  }
+});
+
+test('10. Mod manager runtime toggle, persistence, and studio UI Mod dropdown', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'qxqy-mod-test-'));
+  const stateFile = join(tmp, 'mods-state.json');
+  try {
+    const mm1 = await createModManager({ stateFile });
+    const st1 = mm1.getStatus();
+    assert.equal(st1.ok, true);
+    const maskMod = st1.mods.find(m => m.id === 'mask-enable-fill');
+    assert.ok(maskMod, 'mask-enable-fill mod must be discovered');
+    assert.equal(maskMod.enabled, true);
+    assert.equal(mm1.needsAssetTransform('/play-renderer.js'), true);
+
+    // Disable mod & verify persistence across fresh manager instance
+    const offRes = mm1.setModEnabled('mask-enable-fill', false);
+    assert.equal(offRes.ok, true);
+    assert.equal(offRes.enabled, false);
+    assert.equal(mm1.needsAssetTransform('/play-renderer.js'), true, 'needsAssetTransform must stay true for cache-busting');
+    const skipped = mm1.applyAssetMods('/play-renderer.js', 'raw_code');
+    assert.equal(skipped.code, 'raw_code');
+    assert.deepEqual(skipped.appliedIds, []);
+
+    const mm2 = await createModManager({ stateFile });
+    const maskMod2 = mm2.getStatus().mods.find(m => m.id === 'mask-enable-fill');
+    assert.equal(maskMod2.enabled, false, 'disabled state must persist across restarts');
+
+    // Re-enable mod
+    const onRes = mm2.setModEnabled('mask-enable-fill', true);
+    assert.equal(onRes.ok, true);
+    assert.equal(onRes.enabled, true);
+
+    const mm3 = await createModManager({ stateFile });
+    assert.equal(mm3.getStatus().mods.find(m => m.id === 'mask-enable-fill').enabled, true);
+
+    // Verify studio UI places Mod button to the left of Instance button with dropdown
+    const html = renderStudioAppHtml('http://127.0.0.1:4173');
+    const modBtnIdx = html.indexOf('id="btn-toggle-mods"');
+    const instBtnIdx = html.indexOf('id="btn-toggle-inst"');
+    assert.ok(modBtnIdx > 0 && instBtnIdx > modBtnIdx, 'Mod button must appear to the left of Instance button');
+    assert.ok(html.includes('id="mod-dropdown"'), 'Mod dropdown container must be present');
+    assert.ok(html.includes("callWorkbench('set_mod_enabled'"), 'UI must invoke set_mod_enabled action');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

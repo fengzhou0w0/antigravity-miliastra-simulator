@@ -8,10 +8,12 @@ import { createServer as createNetServer } from 'node:net';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { createModManager } from '../../mods/index.mjs';
 
 const dataDir = resolve(
   process.env.PLUGIN_DATA || join(homedir(), '.gemini', 'antigravity', 'plugin_data', 'miliastra-simulator')
 );
+const modManager = await createModManager({ stateFile: join(dataDir, 'mods-state.json') });
 const defaultScratch = resolve(
   process.env.QXQY_DEFAULT_SCRATCH || join(homedir(), '.gemini', 'antigravity', 'scratch')
 );
@@ -518,6 +520,63 @@ function createProxyServer() {
       return;
     }
 
+    // Inspect loaded simulator mods & their live patch status
+    if (req.method === 'GET' && reqPath === '/__qxqy_mods') {
+      res.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      res.end(JSON.stringify(modManager.getStatus(), null, 2));
+      return;
+    }
+
+    // Toggle a simulator mod enabled/disabled state at runtime & persist to mods-state.json
+    if (req.method === 'POST' && reqPath === '/__qxqy_mods/toggle') {
+      if (req.headers['x-qxqy-token'] !== SIDECAR_CSRF_TOKEN) {
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Forbidden: invalid x-qxqy-token' }));
+        return;
+      }
+      try {
+        const raw = await readRequestBody(req, 256 * 1024);
+        const body = raw.length > 0 ? JSON.parse(raw.toString('utf8')) : {};
+        const modId = String(body?.id || '').trim();
+        if (!modId) {
+          res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, error: 'Missing mod id' }));
+          return;
+        }
+        const result = modManager.setModEnabled(modId, Boolean(body?.enabled));
+        const status = result.ok ? 200 : (result.statusCode || 400);
+        res.writeHead(status, {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store',
+        });
+        res.end(JSON.stringify(result));
+      } catch (err) {
+        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
+      }
+      return;
+    }
+
+    // Serve client-script mods from same-origin /__qxqy_mod/<id>.js
+    if (req.method === 'GET' && reqPath.startsWith('/__qxqy_mod/') && reqPath.endsWith('.js')) {
+      const modId = decodeURIComponent(reqPath.slice('/__qxqy_mod/'.length, -'.js'.length));
+      const body = modManager.getClientScriptBody(modId);
+      if (body === null) {
+        res.writeHead(404, { 'content-type': 'application/javascript; charset=utf-8' });
+        res.end(`/* qxqy-mod not found or disabled: ${modId} */`);
+        return;
+      }
+      res.writeHead(200, {
+        'content-type': 'application/javascript; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      res.end(body);
+      return;
+    }
+
     // Reset & restart the beyond-simulator-web backend for the specified (or active) instance workspace
     if (req.method === 'POST' && reqPath === '/__qxqy_proxy_reset_instance') {
       if (req.headers['x-qxqy-token'] !== SIDECAR_CSRF_TOKEN) {
@@ -578,13 +637,18 @@ function createProxyServer() {
     const isEditorHtmlReq = req.method === 'GET' && (reqPath === '/editor' || reqPath === '/editor/' || reqPath === '/editor/index.html');
     const isPlayHtmlReq = req.method === 'GET' && (reqPath === '/editor/play' || reqPath === '/editor/play/');
     const shouldInjectHtml = isEditorHtmlReq || isPlayHtmlReq;
+    const shouldTransformAsset = req.method === 'GET' && modManager.needsAssetTransform(reqPath);
 
     const forwardOnce = async (retried) => {
       const activeWs = resolveActiveInstanceWorkspace();
       const targetPort = await ensureWebBackendForWorkspace(activeWs);
       const targetHost = `127.0.0.1:${targetPort}`;
       const outHeaders = { ...req.headers, host: targetHost };
-      if (shouldInjectHtml) outHeaders['accept-encoding'] = 'identity';
+      if (shouldInjectHtml || shouldTransformAsset) outHeaders['accept-encoding'] = 'identity';
+      if (shouldTransformAsset) {
+        delete outHeaders['if-none-match'];
+        delete outHeaders['if-modified-since'];
+      }
       if (outHeaders.origin) outHeaders.origin = `http://${targetHost}`;
       if (outHeaders.referer) outHeaders.referer = `http://${targetHost}/editor`;
 
@@ -621,9 +685,37 @@ function createProxyServer() {
                     : `${html}${shimTag}`;
                 }
               }
+              const modTags = modManager.getClientScriptTags(isEditorHtmlReq ? 'editor' : 'play');
+              if (modTags.length > 0) {
+                const joinedTags = modTags.join('');
+                html = html.includes('</body>')
+                  ? html.replace('</body>', `${joinedTags}</body>`)
+                  : `${html}${joinedTags}`;
+              }
               const outBuf = Buffer.from(html, 'utf8');
               delete cleanHeaders['content-encoding'];
               delete cleanHeaders['transfer-encoding'];
+              cleanHeaders['content-length'] = String(outBuf.length);
+              res.writeHead(200, cleanHeaders);
+              res.end(outBuf);
+            });
+            return;
+          }
+
+          if (shouldTransformAsset && (upstreamRes.statusCode || 200) === 200) {
+            const assetChunks = [];
+            upstreamRes.on('data', c => assetChunks.push(c));
+            upstreamRes.on('end', () => {
+              const rawCode = Buffer.concat(assetChunks).toString('utf8');
+              const { code: patchedCode, appliedIds } = modManager.applyAssetMods(reqPath, rawCode, {
+                contentType: ct,
+              });
+              const outBuf = Buffer.from(patchedCode, 'utf8');
+              delete cleanHeaders['content-encoding'];
+              delete cleanHeaders['transfer-encoding'];
+              delete cleanHeaders['etag'];
+              cleanHeaders['cache-control'] = 'no-store';
+              cleanHeaders['x-qxqy-mods'] = appliedIds.join(', ') || 'none';
               cleanHeaders['content-length'] = String(outBuf.length);
               res.writeHead(200, cleanHeaders);
               res.end(outBuf);
