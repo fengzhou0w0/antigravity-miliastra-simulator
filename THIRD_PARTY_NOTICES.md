@@ -66,4 +66,6 @@ The following files were authored specifically for Antigravity 2.0 native integr
 - `rules/AGENTS.md`
 - `skills/qxqy-game-studio/workflows/qxqy_studio_pipeline.py`
 - `lib/gil-parser/` (Standalone zero-dependency `.gil` / `.gia` binary container codec, lossless Protobuf wire parser & raw dumper, 7.2.0 `f9`/`f50` UI mount & Lua extractor, simulator bridge manifest builder, and CLI)
+- `lib/gil-workbench/`, `lib/router/` (Bidirectional `.gil` visual workbench state manager, multi-instance isolation, MCP App HTML renderer, and unified `app_gil_workbench` dispatcher)
+- `mods/` (`mods/index.mjs`, `mods/MODDING.md`, and built-in runtime hot-patches such as `mask-enable-fill.mod.mjs` and `nonmask-primitive-radial90.mod.mjs` injected via the Sidecar proxy without modifying upstream files on disk)
 - `tests/smoke.test.mjs`, `tests/gil-parser.test.mjs`, `docs/architecture.md`, `docs/research/` (research reports & orchestration scripts), `README.md`, `CHANGELOG.md`
