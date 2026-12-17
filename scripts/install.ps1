@@ -63,7 +63,7 @@ foreach ($d in $Dirs) {
     $srcDir = Join-Path $RepoRoot $d
     $dstDir = Join-Path $TargetDir $d
     if (Test-Path $srcDir) {
-        if ($d -in @("skills", "rules", "assets", "lib") -and (Test-Path $dstDir)) {
+        if ($d -in @("skills", "rules", "assets", "lib", "bin", "sidecars") -and (Test-Path $dstDir)) {
             Remove-Item -Path $dstDir -Recurse -Force
         }
         New-Item -ItemType Directory -Force -Path $dstDir | Out-Null
