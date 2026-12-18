@@ -26,7 +26,7 @@
    - 通过 `--import` 注入 `module.registerHooks()`（Node <22.15 回退 `module.register()`），无需修改 `node_modules` 即可在运行时热修补上游 Node 后端与 `worker_threads`（透传 `--import` 绕过上游 `execArgv: []`）。
    - `sidecars/web/main.mjs` 在 `/__qxqy_mods/toggle` 切换 `backend` 类 Mod 时自动重启活跃 Web 后端实例。
 3. **新增内置 Mod (`mods/fix-sibling-order.mod.mjs`)**：
-   - 恢复 `GetSiblingIndex` / `SetSiblingIndex` 正向索引语义（带双锚点校验、文件末尾幂等标记以保留第 1 行 shebang，以及 `anchor_not_found` 安全降级）。
+   - 恢复 `GetSiblingIndex` / `SetSiblingIndex` 正向索引语义（带双锚点校验、文件末尾幂等标记以保留第 1 行 shebang，以及 `anchor_not_found` 安全降级），并通过 `applyAsset` 同步将 `play-renderer.js` 的 `e.zIndex=-lt(t.z)` 修正为 `e.zIndex=lt(t.z)`。
    - 实测复杂 UI 测试存档进入试玩后，背景容器恢复至最底层（`i: 0`），前景节点与交互按钮层级完全正常。
 
 ---
