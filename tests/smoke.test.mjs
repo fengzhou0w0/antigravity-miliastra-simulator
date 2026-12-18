@@ -19,6 +19,7 @@ import {
 import { checkRuntimeCompatibility, satisfiesRange } from '../lib/runtime-lock.mjs';
 import { renderStudioAppHtml } from '../lib/gil-workbench/studio-app-html.mjs';
 import { createModManager } from '../mods/index.mjs';
+import { guardMcpToolResult, serializeSafeRpcMessage } from '../lib/router/frame-guard.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
@@ -940,7 +941,252 @@ test('10. Mod manager runtime toggle, persistence, and studio UI Mod dropdown', 
     assert.ok(modBtnIdx > 0 && instBtnIdx > modBtnIdx, 'Mod button must appear to the left of Instance button');
     assert.ok(html.includes('id="mod-dropdown"'), 'Mod dropdown container must be present');
     assert.ok(html.includes("callWorkbench('set_mod_enabled'"), 'UI must invoke set_mod_enabled action');
+    assert.ok(html.includes('/__qxqy_live/events'), 'Studio UI must subscribe to live SSE control stream');
   } finally {
     rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test('11. MCP frame guard spills oversized snapshots to .qxqy-mcp-cache and bounds RPC frame bytes', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'qxqy-frame-guard-'));
+  try {
+    const hugeSource = 'local x = 1\n'.repeat(12000);
+    const largeSnapshot = {
+      version: 7,
+      storage: { path: 'demo.save.json', hasDraft: false },
+      controlGuidChanges: [{ oldGuid: 101, newGuid: 202 }],
+      assets: {
+        scripts: [
+          { id: 's1', name: 'main', path: 'lua/main.lua', source: hugeSource },
+        ],
+      },
+      ui: {
+        roots: [{ id: 'r1', name: 'RootHUD', type: 'panel', children: [{ id: 'b1', name: 'BtnStart', type: 'button' }] }],
+      },
+    };
+    const bigToolRes = {
+      content: [{ type: 'text', text: JSON.stringify(largeSnapshot, null, 2) }],
+      structuredContent: largeSnapshot,
+    };
+
+    const guarded = guardMcpToolResult('qxqy_studio_get', bigToolRes, tmp, { maxBytes: 8192 });
+    assert.equal(guarded.structuredContent._truncated, true);
+    assert.equal(guarded.structuredContent.tool, 'qxqy_studio_get');
+    assert.ok(guarded.structuredContent.fullSnapshotFile && existsSync(guarded.structuredContent.fullSnapshotFile));
+    assert.equal(guarded.structuredContent.summary.version, 7);
+    assert.equal(guarded.structuredContent.summary.scriptCount, 1);
+    assert.equal(guarded.structuredContent.summary.ui.totalNodes, 2);
+
+    const frame = serializeSafeRpcMessage({ jsonrpc: '2.0', id: 99, result: bigToolRes }, 16384);
+    assert.ok(frame.endsWith('\n'));
+    assert.ok(Buffer.byteLength(frame, 'utf8') <= 16384, 'serializeSafeRpcMessage must enforce hardMaxBytes');
+    const parsedFrame = JSON.parse(frame);
+    assert.equal(parsedFrame.id, 99);
+    assert.ok(parsedFrame.result.content[0].text.includes('TRUNCATED BY QXQY FRAME GUARD'));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test('12. Live bidirectional sidecar bus, SSE command broadcast, and qxqy_live_control MCP tool', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'qxqy-live-bus-'));
+  const dataDir = join(tmp, 'data');
+  const ws = join(tmp, 'game');
+  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(ws, { recursive: true });
+  writeFileSync(join(dataDir, 'workspaces.json'), JSON.stringify({ activeWorkspace: ws }));
+
+  const proxyPort = 14273;
+  const backendBase = 14281;
+  const sidecarProc = spawn(process.execPath, [join(repoRoot, 'sidecars', 'web', 'main.mjs')], {
+    stdio: 'ignore',
+    windowsHide: true,
+    env: {
+      ...process.env,
+      PLUGIN_DATA: dataDir,
+      QXQY_PROXY_PORT: String(proxyPort),
+      QXQY_BACKEND_BASE_PORT: String(backendBase),
+    },
+  });
+
+  let routerProc = null;
+  try {
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      try {
+        const res = await httpGet(proxyPort, '/health');
+        if (res.status === 200) { ready = true; break; }
+      } catch {}
+      await new Promise(r => setTimeout(r, 200));
+    }
+    assert.ok(ready, 'Sidecar proxy must respond 200 on /health');
+
+    const postJson = (path, payloadObj, extraHeaders = {}) => {
+      const payload = JSON.stringify(payloadObj);
+      return new Promise((resolveReq, rejectReq) => {
+        const req = httpRequest(
+          {
+            host: '127.0.0.1',
+            port: proxyPort,
+            path,
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'content-length': Buffer.byteLength(payload),
+              ...extraHeaders,
+            },
+          },
+          res => {
+            let body = '';
+            res.setEncoding('utf8');
+            res.on('data', c => { body += c; });
+            res.on('end', () => resolveReq({ status: res.statusCode, body: JSON.parse(body) }));
+          }
+        );
+        req.on('error', rejectReq);
+        req.write(payload);
+        req.end();
+      });
+    };
+
+    const wsState = JSON.parse(readFileSync(join(dataDir, 'workspaces.json'), 'utf8'));
+    const proxyToken = wsState.proxyToken;
+    assert.ok(proxyToken);
+
+    // 1. Register live session & verify status reflects it
+    const regRes = await postJson('/__qxqy_live/register_session', {
+      sessionId: 'live_test_session_01',
+      mode: 'editor',
+    });
+    assert.equal(regRes.status, 200);
+    assert.equal(regRes.body.ok, true);
+
+    const statusRes = await httpGet(proxyPort, '/__qxqy_live/status');
+    assert.equal(statusRes.status, 200);
+    const statusJson = JSON.parse(statusRes.body);
+    assert.equal(statusJson.activeSession.sessionId, 'live_test_session_01');
+
+    // 2. Client log capture & retrieval
+    const logPost = await postJson('/__qxqy_live/client_log', {
+      level: 'error',
+      source: 'window.onerror',
+      message: 'Simulated Lua UI runtime error',
+      sessionId: 'live_test_session_01',
+    });
+    assert.equal(logPost.status, 200);
+    const logsRes = await httpGet(proxyPort, '/__qxqy_live/client_logs?limit=10');
+    const logsJson = JSON.parse(logsRes.body);
+    assert.equal(logsJson.logs.length, 1);
+    assert.equal(logsJson.logs[0].message, 'Simulated Lua UI runtime error');
+
+    // 3. SSE event delivery & CSRF protection on /__qxqy_live/command
+    const unauthCmd = await postJson('/__qxqy_live/command', { event: 'toast', payload: { message: 'hi' } });
+    assert.equal(unauthCmd.status, 403);
+
+    const ssePromise = new Promise((resolveSse, rejectSse) => {
+      const req = httpRequest({ host: '127.0.0.1', port: proxyPort, path: '/__qxqy_live/events', method: 'GET' }, res => {
+        let buf = '';
+        res.setEncoding('utf8');
+        res.on('data', chunk => {
+          buf += chunk;
+          if (buf.includes('event: switch_view') && buf.includes('"view":"play"')) {
+            req.destroy();
+            resolveSse(buf);
+          }
+        });
+      });
+      req.on('error', err => {
+        if (err.code !== 'ECONNRESET') rejectSse(err);
+      });
+      req.end();
+      setTimeout(() => rejectSse(new Error('Timed out waiting for SSE switch_view event')), 5000).unref();
+    });
+    await new Promise(r => setTimeout(r, 150));
+    const cmdRes = await postJson(
+      '/__qxqy_live/command',
+      { event: 'switch_view', payload: { view: 'play' } },
+      { 'x-qxqy-token': proxyToken }
+    );
+    assert.equal(cmdRes.status, 200);
+    assert.ok(cmdRes.body.delivered >= 1);
+    const sseOutput = await ssePromise;
+    assert.ok(sseOutput.includes('event: switch_view'));
+
+    // 4. Router exposes qxqy_live_control & reads live editor session
+    routerProc = spawn(process.execPath, [join(repoRoot, 'bin', 'mcp-workspace-router.mjs'), '--data-dir', dataDir], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+      env: {
+        ...process.env,
+        QXQY_PROXY_PORT: String(proxyPort),
+        QXQY_SIDECAR_PROXY_URL: `http://127.0.0.1:${proxyPort}`,
+      },
+    });
+    let rpcSeq = 1;
+    let outBuf = '';
+    const pendingRpc = new Map();
+    routerProc.stdout.setEncoding('utf8');
+    routerProc.stdout.on('data', chunk => {
+      outBuf += chunk;
+      let nl;
+      while ((nl = outBuf.indexOf('\n')) >= 0) {
+        const line = outBuf.slice(0, nl).trim();
+        outBuf = outBuf.slice(nl + 1);
+        if (!line) continue;
+        const msg = JSON.parse(line);
+        if (msg.id !== undefined && pendingRpc.has(msg.id)) {
+          const { resolve: r, reject: j } = pendingRpc.get(msg.id);
+          pendingRpc.delete(msg.id);
+          if (msg.error) j(new Error(msg.error.message));
+          else r(msg.result);
+        }
+      }
+    });
+    const callRouter = (method, params = {}) => {
+      const id = rpcSeq++;
+      return new Promise((resolveCall, rejectCall) => {
+        pendingRpc.set(id, { resolve: resolveCall, reject: rejectCall });
+        routerProc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+      });
+    };
+
+    await callRouter('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1.0' } });
+    const listRes = await callRouter('tools/list', {});
+    assert.ok(listRes.tools.some(t => t.name === 'qxqy_live_control'), 'tools/list must expose qxqy_live_control');
+
+    const liveStatus = await callRouter('tools/call', { name: 'qxqy_live_control', arguments: { action: 'status' } });
+    assert.equal(liveStatus.structuredContent.ok, true);
+    assert.equal(liveStatus.structuredContent.live.activeSession.sessionId, 'live_test_session_01');
+
+    const liveEditor = await callRouter('tools/call', { name: 'qxqy_live_control', arguments: { action: 'editor_get', section: 'summary' } });
+    assert.equal(liveEditor.structuredContent.ok, true);
+    assert.equal(liveEditor.structuredContent.sessionId, 'live_test_session_01');
+
+    const livePlayBefore = await callRouter('tools/call', { name: 'qxqy_live_control', arguments: { action: 'play_get' } });
+    assert.equal(livePlayBefore.structuredContent.ok, true);
+    assert.equal(livePlayBefore.structuredContent.running, false);
+
+    const livePlayStart = await callRouter('tools/call', {
+      name: 'qxqy_live_control',
+      arguments: { action: 'play_control', playAction: 'start', playArgs: { clockMode: 'manual' } },
+    });
+    assert.equal(livePlayStart.structuredContent.ok, true);
+    assert.equal(livePlayStart.structuredContent.play.running, true);
+
+    const livePlayDuring = await callRouter('tools/call', { name: 'qxqy_live_control', arguments: { action: 'play_get' } });
+    assert.equal(livePlayDuring.structuredContent.ok, true);
+    assert.equal(livePlayDuring.structuredContent.running, true);
+    assert.equal(livePlayDuring.structuredContent.play.running, true);
+
+    const livePlayStop = await callRouter('tools/call', {
+      name: 'qxqy_live_control',
+      arguments: { action: 'play_control', playAction: 'stop' },
+    });
+    assert.equal(livePlayStop.structuredContent.ok, true);
+  } finally {
+    if (routerProc) killProcessTree(routerProc);
+    killProcessTree(sidecarProc);
+    await new Promise(r => setTimeout(r, 300));
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 });
   }
 });

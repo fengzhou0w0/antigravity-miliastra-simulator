@@ -18,6 +18,8 @@ import { renderStudioAppHtml } from '../lib/gil-workbench/studio-app-html.mjs';
 import { checkRuntimeCompatibility } from '../lib/runtime-lock.mjs';
 import { buildRouterExtraTools } from '../lib/router/tool-definitions.mjs';
 import { handleAppToolCall } from '../lib/router/app-handlers.mjs';
+import { handleLiveControlCall } from '../lib/router/live-control.mjs';
+import { guardMcpToolResult, serializeSafeRpcMessage } from '../lib/router/frame-guard.mjs';
 
 const STUDIO_RESOURCE_URI = 'ui://miliastra-simulator/studio.html';
 const SUPPORTED_PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -294,6 +296,10 @@ class BackendProcess {
     });
   }
 
+  isAlive() {
+    return Boolean(this.child && this.child.exitCode === null && !this.child.killed && this.child.stdin?.writable);
+  }
+
   kill() {
     if (!this.child.pid) return;
     if (process.platform === 'win32') {
@@ -308,7 +314,7 @@ setInterval(() => {
   const now = Date.now();
   for (const [wsKey, backend] of backends.entries()) {
     const hasHandles = [...handleTable.values()].some(h => h.wsKey === wsKey);
-    if (!hasHandles && now - backend.lastUsedAt > IDLE_TTL_MS) {
+    if (!backend.isAlive() || (!hasHandles && now - backend.lastUsedAt > IDLE_TTL_MS)) {
       backend.kill();
       backends.delete(wsKey);
     }
@@ -325,12 +331,51 @@ async function getBackendForWorkspace(wsPath, rawState = {}) {
     : (process.env.QXQY_WEB_URL || sidecarProxyDefault);
 
   let backend = backends.get(wsKey);
+  if (backend && !backend.isAlive()) {
+    backend.kill();
+    backends.delete(wsKey);
+    for (const [h, info] of handleTable.entries()) {
+      if (info.wsKey === wsKey) handleTable.delete(h);
+    }
+    backend = null;
+  }
   if (!backend) {
     backend = new BackendProcess(wsKey, realWs, expectedWebUrl);
     backends.set(wsKey, backend);
   }
   await backend.ensureInitialized();
   return backend;
+}
+
+function evictBackend(wsKey) {
+  const existing = backends.get(wsKey);
+  if (existing) {
+    existing.kill();
+    backends.delete(wsKey);
+  }
+  for (const [h, info] of handleTable.entries()) {
+    if (info.wsKey === wsKey) handleTable.delete(h);
+  }
+}
+
+async function resetBackendForWorkspace(wsPath) {
+  const realWs = realpathSync(wsPath);
+  const wsKey = wsKeyFor(realWs);
+  evictBackend(wsKey);
+  const info = getActiveWorkspaceInfo();
+  const fresh = await getBackendForWorkspace(realWs, info.raw);
+  return { ok: true, workspace: realWs, wsKey: fresh.wsKey };
+}
+
+function isRecoverableBackendError(err) {
+  const msg = String(err?.message || err || '');
+  return (
+    msg.includes('exited with code') ||
+    msg.includes('Backend RPC timeout') ||
+    msg.includes('EPIPE') ||
+    msg.includes('ERR_STREAM_DESTROYED') ||
+    msg.includes('write after end')
+  );
 }
 
 function getActiveWorkspaceInfo() {
@@ -362,8 +407,22 @@ function resolveHandleRoute(incomingHandle, info) {
 const routerExtraTools = buildRouterExtraTools(STUDIO_RESOURCE_URI);
 
 function send(msg) {
-  process.stdout.write(JSON.stringify(msg) + '\n');
+  try {
+    process.stdout.write(serializeSafeRpcMessage(msg));
+  } catch {}
 }
+
+process.stdout.on('error', () => {});
+process.on('uncaughtException', err => {
+  try {
+    process.stderr.write(`[qxqy-router] uncaughtException: ${err?.stack || err}\n`);
+  } catch {}
+});
+process.on('unhandledRejection', err => {
+  try {
+    process.stderr.write(`[qxqy-router] unhandledRejection: ${err?.stack || err}\n`);
+  } catch {}
+});
 
 function toolResult(value, customText = null) {
   return {
@@ -436,8 +495,17 @@ async function handleRpc(req) {
 
   if (method === 'tools/list') {
     const info = getActiveWorkspaceInfo();
-    const backend = await getBackendForWorkspace(info.workspace, info.raw);
-    const upstream = await backend.request('tools/list', {});
+    const wsKey = wsKeyFor(realpathSync(info.workspace));
+    let upstream;
+    try {
+      const backend = await getBackendForWorkspace(info.workspace, info.raw);
+      upstream = await backend.request('tools/list', {});
+    } catch (err) {
+      if (!isRecoverableBackendError(err)) throw err;
+      evictBackend(wsKey);
+      const backend = await getBackendForWorkspace(info.workspace, info.raw);
+      upstream = await backend.request('tools/list', {});
+    }
     return { tools: [...(upstream.tools || []), ...routerExtraTools] };
   }
 
@@ -479,7 +547,7 @@ async function handleRpc(req) {
       return toolResult(payload, warningBanner + JSON.stringify(payload, null, 2));
     }
 
-    const appResult = await handleAppToolCall(name, args, {
+    const appCtx = {
       dataDir,
       getActiveWorkspaceInfo,
       getProxyOrigin,
@@ -488,7 +556,23 @@ async function handleRpc(req) {
       scanPendingGuidLedger,
       toolResult,
       computeUiInjectDiff: computeGilUiInjectDiff,
-    });
+    };
+
+    if (name === 'qxqy_live_control') {
+      const info = getActiveWorkspaceInfo();
+      const liveRes = await handleLiveControlCall(args, {
+        dataDir,
+        getActiveWorkspaceInfo,
+        getProxyOrigin,
+        resetBackendForWorkspace,
+        handleAppToolCall,
+        appCtx,
+        toolResult,
+      });
+      return guardMcpToolResult(name, liveRes, info.workspace);
+    }
+
+    const appResult = await handleAppToolCall(name, args, appCtx);
     if (appResult !== null) {
       return appResult;
     }
@@ -753,28 +837,55 @@ async function handleRpc(req) {
           path: normalizeRelativeArg(backend.workspace, forwardedArgs.args.path),
         };
       }
-      return await backend.request('tools/call', { name, arguments: forwardedArgs });
+      try {
+        const res = await backend.request('tools/call', { name, arguments: forwardedArgs });
+        return guardMcpToolResult(name, res, backend.workspace);
+      } catch (err) {
+        if (isRecoverableBackendError(err)) {
+          evictBackend(route.wsKey);
+        }
+        throw err;
+      }
     }
 
     // 2. Workspace-level call without handle: qxqy_project_open / qxqy_studio_load(list) / qxqy_preview_*
     const info = getActiveWorkspaceInfo();
-    const backend = await getBackendForWorkspace(info.workspace, info.raw);
-    const forwardedArgs = { ...args };
-    if (forwardedArgs.path) forwardedArgs.path = normalizeRelativeArg(backend.workspace, forwardedArgs.path);
+    const retryableTools = new Set([
+      'qxqy_project_open',
+      'qxqy_studio_load',
+      'qxqy_preview_status',
+      'qxqy_preview_open',
+    ]);
+    let backend = await getBackendForWorkspace(info.workspace, info.raw);
+    const buildForwarded = ws => {
+      const out = { ...args };
+      if (out.path) out.path = normalizeRelativeArg(ws, out.path);
+      return out;
+    };
 
-    const res = await backend.request('tools/call', { name, arguments: forwardedArgs });
+    let res;
+    try {
+      res = await backend.request('tools/call', { name, arguments: buildForwarded(backend.workspace) });
+    } catch (err) {
+      if (!isRecoverableBackendError(err)) throw err;
+      evictBackend(backend.wsKey);
+      if (!retryableTools.has(name)) throw err;
+      backend = await getBackendForWorkspace(info.workspace, info.raw);
+      res = await backend.request('tools/call', { name, arguments: buildForwarded(backend.workspace) });
+    }
+
     if (name === 'qxqy_project_open' && !res?.isError && res?.structuredContent?.handle) {
       const rawHandle = res.structuredContent.handle;
       const publicHandle = `${backend.wsKey}:${rawHandle}`;
       handleTable.set(publicHandle, { wsKey: backend.wsKey, rawHandle, workspace: backend.workspace });
       const patched = { ...res.structuredContent, handle: publicHandle };
-      return {
+      return guardMcpToolResult(name, {
         ...res,
         structuredContent: patched,
         content: [{ type: 'text', text: JSON.stringify(patched, null, 2) }],
-      };
+      }, backend.workspace);
     }
-    return res;
+    return guardMcpToolResult(name, res, backend.workspace);
   }
 
   throw Object.assign(new Error(`method not found: ${method}`), { code: -32601 });
