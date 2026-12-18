@@ -2,6 +2,23 @@
 
 All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliastra-simulator`) will be documented in this file.
 
+## [1.4.6] - 2026-12-18
+
+### Added
+- **MCP Single-Frame Guard & Downstream Auto-Recovery (`lib/router/frame-guard.mjs`, `bin/mcp-workspace-router.mjs`)**:
+  - Added `guardMcpToolResult` and `serializeSafeRpcMessage` to prevent oversized responses (such as `qxqy_studio_get`) from exceeding MCP single-frame transport limits—automatically spilling full snapshots to `<workspace>/.qxqy-mcp-cache/` and returning a compact structural summary.
+  - Added `BackendProcess.isAlive()`, `evictBackend()`, `resetBackendForWorkspace()`, and automatic respawn/retry on recoverable downstream `beyond-simulator-mcp` crashes or timeouts.
+- **Sidecar Live Session Tracking, Client Error Capture & SSE Bus (`sidecars/web/main.mjs`)**:
+  - Upgraded `SESSION_SHIM_JS` to auto-register active editor/play `sessionId`s, capture `window.onerror` / `unhandledrejection` / `console.error`, and auto-reload on SSE commands.
+  - Added `/__qxqy_live/status`, `/__qxqy_live/events` (SSE), `/__qxqy_live/register_session`, `/__qxqy_live/client_log`, `/__qxqy_live/client_logs`, `/__qxqy_live/command`, and `/__qxqy_live/editor_api`.
+- **Unified Left-to-Right Live Control (`qxqy_live_control`, `lib/router/live-control.mjs`, `lib/gil-workbench/studio-app-html.mjs`)**:
+  - Added the `qxqy_live_control` MCP tool giving the AI full real-time control over the right-hand simulator: `editor_get` (with `section` / `scriptName` / `controlId` slicing), `editor_patch` (auto-filling `expectedRevision` + SSE UI refresh), `editor_save`, `editor_load`, `play_get`, `play_control`, `client_logs`, `ui_navigate`, `mod_list` / `mod_toggle`, `instance_*`, `gil_workbench`, and `reconnect_backend`.
+  - Connected `studio-app-html.mjs` to `/__qxqy_live/events` for live `switch_view`, `reload_editor`, `reload_workbench`, `mod_changed`, `instance_changed`, and `toast` updates.
+
+### Changed
+- **Rules & Tests (`rules/AGENTS.md`, `tests/smoke.test.mjs`)**:
+  - Documented `qxqy_live_control` and `.qxqy-mcp-cache/` frame-guard behavior in `rules/AGENTS.md`, and added smoke tests 11 & 12 in `tests/smoke.test.mjs`.
+
 ## [1.4.5] - 2026-12-17
 
 ### Added
