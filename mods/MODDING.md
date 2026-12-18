@@ -22,7 +22,7 @@
 
 3. **Node 后端热补丁（`type: 'backend'`）**
    - 适用于修复上游 Node 后端包（`beyond-simulator-web/dist/server.js`、`worker.js` 与 `beyond-simulator-mcp/dist/index.js`、`worker.js`）的运行时逻辑缺陷。
-   - 必须提供 `match(targetUrl)` 与 `apply(code, ctx)`。若存在 shebang（`#!/usr/bin/env node`），幂等标记注释必须追加在文件末尾而非第 1 行。
+   - 必须提供 `match(targetUrl)` 与 `apply(code, ctx)`；若需与前端资源协同，可额外声明 `matchAsset(reqPath)` 与 `applyAsset(code, ctx)`，由同一开关同步控制。若存在 shebang（`#!/usr/bin/env node`），幂等标记注释必须追加在文件末尾而非第 1 行。
    - Sidecar 与 MCP 路由启动上游子进程时通过 `--import` 注入 [mods/backend-register.mjs](./backend-register.mjs)（优先使用 Node `module.registerHooks()`，低版本回退 `module.register()`），并通过透传 `--import` 覆盖 `worker_threads`；在顶栏切换 `backend` 类 Mod 开关时会自动重启 Web 后端进程使其立即生效。
 
 ## 3. 强制安全与幂等红线
