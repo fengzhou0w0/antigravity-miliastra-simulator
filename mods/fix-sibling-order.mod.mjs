@@ -60,4 +60,20 @@ export default {
     out = `${out}\n/*__qxqy_mod:fix-sibling-order__*/`;
     return { applied: true, code: out, reason: 'patched' };
   },
+
+  matchAsset(reqPath) {
+    return reqPath === '/play-renderer.js' || reqPath.endsWith('/play-renderer.js');
+  },
+
+  applyAsset(code) {
+    if (code.includes('/*__qxqy_mod:fix-sibling-order-renderer__*/')) {
+      return { applied: true, code, reason: 'already_applied' };
+    }
+    const anchor = 's.sortableChildren=!0,e.zIndex=-lt(t.z)';
+    if (!code.includes(anchor)) {
+      return { applied: false, code, reason: 'anchor_not_found' };
+    }
+    const out = `/*__qxqy_mod:fix-sibling-order-renderer__*/\n${code.replace(anchor, 's.sortableChildren=!0,e.zIndex=lt(t.z)')}`;
+    return { applied: true, code: out, reason: 'patched' };
+  },
 };

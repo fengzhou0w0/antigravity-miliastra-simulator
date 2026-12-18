@@ -111,10 +111,12 @@ export async function createModManager(options = {}) {
   }
 
   function needsAssetTransform(reqPath) {
-    // Match any loaded asset mod even when currently disabled so proxy strips cache headers
-    // and never serves a stale 304 cached patched/unpatched asset after toggling.
+    // Match any loaded asset mod (or hybrid backend mod with matchAsset) even when currently disabled
+    // so proxy strips cache headers and never serves a stale 304 cached asset after toggling.
     return entries.some(
-      e => e.def.type === 'asset' && typeof e.def.match === 'function' && e.def.match(reqPath)
+      e =>
+        (e.def.type === 'asset' && typeof e.def.match === 'function' && e.def.match(reqPath)) ||
+        (typeof e.def.matchAsset === 'function' && e.def.matchAsset(reqPath))
     );
   }
 
@@ -122,10 +124,13 @@ export async function createModManager(options = {}) {
     let current = codeStr;
     const appliedIds = [];
     for (const entry of entries) {
-      if (!entry.enabled || entry.def.type !== 'asset') continue;
-      if (typeof entry.def.match !== 'function' || !entry.def.match(reqPath)) continue;
+      if (!entry.enabled) continue;
+      const isPureAsset = entry.def.type === 'asset' && typeof entry.def.match === 'function' && entry.def.match(reqPath);
+      const isHybridAsset = typeof entry.def.matchAsset === 'function' && entry.def.matchAsset(reqPath);
+      if (!isPureAsset && !isHybridAsset) continue;
+      const applyFn = isHybridAsset ? entry.def.applyAsset : entry.def.apply;
       try {
-        const res = entry.def.apply(current, { reqPath, ...ctx });
+        const res = applyFn.call(entry.def, current, { reqPath, ...ctx });
         entry.lastAt = new Date().toISOString();
         if (res && res.applied && typeof res.code === 'string') {
           current = res.code;
