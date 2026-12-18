@@ -35,14 +35,16 @@
 为保证上游包（`beyond-simulator-web` / `beyond-simulator-mcp`）磁盘文件的完整性（不直接修改 `node_modules`，不破坏 `npm` 校验与版本升级），插件通过 `sidecars/web/main.mjs` 的本地代理层实现了运行时 Mod 机制（详见 [mods/MODDING.md](./mods/MODDING.md)）：
 
 - **目录与加载**：所有 Mod 位于 `mods/*.mod.mjs`，由 [mods/index.mjs](./mods/index.mjs) 在 Sidecar 启动时自动发现并加载，开关状态持久化至 `PLUGIN_DATA/mods-state.json`。
-- **两种 Mod 类型**：
+- **三种 Mod 类型**：
   1. `type: 'asset'`：拦截并热修补上游静态资源（如 `/play-renderer.js`），自动剥离协商缓存头并附带 `x-qxqy-mods` 响应头，若锚点不匹配则安全降级（`anchor_not_found`）。
   2. `type: 'client-script'`：通过同源端点 `/__qxqy_mod/<id>.js` 下发（满足 `script-src 'self'` CSP），自动注入 `/editor` 或 `/editor/play` 页面。
+  3. `type: 'backend'`：通过 Node `--import`（[mods/backend-register.mjs](./mods/backend-register.mjs)）在运行时无侵入拦截并修补 `beyond-simulator-web` / `beyond-simulator-mcp` 后端及 `worker_threads` 模块，切换开关时自动重启对应后端进程生效。
 - **UI 开关与可观测**：
   - 模拟器顶部工具栏「实例」按钮左侧提供 **Mod** 按钮，点击可展开/收起 Mod 下拉列表，逐行勾选控制是否生效并自动刷新模拟器视图；
   - 访问 `GET /__qxqy_mods` 可实时查看所有 Mod 的加载状态、命中次数与降级原因；
   - 设置环境变量 `QXQY_DISABLE_MODS=1`（或逗号分隔的 Mod ID）可强制禁用全部或指定 Mod，便于与上游原版做 A/B 对照。
 - **内置 Mod**：
+  - `fix-sibling-order`（`v1.0.0`，`backend`）：修复 `beyond-simulator-web` / `beyond-simulator-mcp`（含 `worker_threads`）中 `GetSiblingIndex` / `SetSiblingIndex` 的索引反转缺陷，使 `SetAsFirstSibling()`（索引 0）沉底、`SetAsLastSibling()`（末尾）置顶，解决复杂 UI 调用 `Sibling` 排序后背景层反盖全屏界面的问题。
   - `mask-enable-fill`（`v1.1.0`）：在 `play-renderer.js` 的图片遮罩管线（`tw`/`Jv`/`Zv`/`Qv`/`ew`/`jf`/`Xf`）中补回并应用 `fillType` / `fillAmount` 裁剪，修复 `Radial90` 等带填充裁剪的图片遮罩显示为完整轮廓的渲染缺陷。
   - `nonmask-primitive-radial90`（`v1.0.0`）：针对上游与千星实机渲染的差异，跳过非遮罩内置图形（`StaticReference` 且 `100001..100200`）的 `Radial90` 扇形裁切，修复非遮罩内置图元被误裁导致局部缺失的问题（可在顶栏 Mod 菜单随时勾选关闭）。
 

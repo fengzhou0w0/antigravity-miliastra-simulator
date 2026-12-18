@@ -20,6 +20,11 @@
    - 必须提供 `injectTarget`（`'editor' | 'play' | 'both'`）与 `script`（或 `getScript(ctx)`）。
    - 由代理层通过同源端点 `/__qxqy_mod/<id>.js` 下发（满足上游 `script-src 'self'` CSP 策略），并注入到对应 HTML 的 `<head>` 或 `</body>` 前。
 
+3. **Node 后端热补丁（`type: 'backend'`）**
+   - 适用于修复上游 Node 后端包（`beyond-simulator-web/dist/server.js`、`worker.js` 与 `beyond-simulator-mcp/dist/index.js`、`worker.js`）的运行时逻辑缺陷。
+   - 必须提供 `match(targetUrl)` 与 `apply(code, ctx)`。若存在 shebang（`#!/usr/bin/env node`），幂等标记注释必须追加在文件末尾而非第 1 行。
+   - Sidecar 与 MCP 路由启动上游子进程时通过 `--import` 注入 [mods/backend-register.mjs](./backend-register.mjs)（优先使用 Node `module.registerHooks()`，低版本回退 `module.register()`），并通过透传 `--import` 覆盖 `worker_threads`；在顶栏切换 `backend` 类 Mod 开关时会自动重启 Web 后端进程使其立即生效。
+
 ## 3. 强制安全与幂等红线
 
 1. **锚点校验（Fail-Safe）**：`asset` 类 Mod 必须先精确匹配目标代码锚点。若上游版本升级导致锚点不存在，**严禁强行替换或抛错阻断启动**，必须返回 `{ applied: false, code, reason: 'anchor_not_found' }`，自动安全降级。

@@ -2,10 +2,22 @@
 // Standardized Mod Loader & Runtime Patcher for beyond-simulator-web
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const MODS_DIR = dirname(fileURLToPath(import.meta.url));
+const BACKEND_REGISTER_URL = pathToFileURL(join(MODS_DIR, 'backend-register.mjs')).href;
+const DEFAULT_MODS_STATE_FILE = join(homedir(), '.gemini', 'antigravity', 'plugin_data', 'miliastra-simulator', 'mods-state.json');
+
+export function getBackendModSpawnConfig(stateFile = DEFAULT_MODS_STATE_FILE) {
+  return {
+    nodeArgs: ['--import', BACKEND_REGISTER_URL],
+    env: {
+      QXQY_BACKEND_MODS_STATE: stateFile,
+    },
+  };
+}
 
 function parseDisabledSet() {
   const raw = String(process.env.QXQY_DISABLE_MODS || '').trim();
@@ -198,6 +210,7 @@ export async function createModManager(options = {}) {
       ok: true,
       modId,
       enabled: entry.enabled,
+      requiresBackendRestart: entry.def.type === 'backend',
       ...getStatus(),
     };
   }

@@ -8,7 +8,7 @@ import { createServer as createNetServer } from 'node:net';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { createModManager } from '../../mods/index.mjs';
+import { createModManager, getBackendModSpawnConfig } from '../../mods/index.mjs';
 
 const dataDir = resolve(
   process.env.PLUGIN_DATA || join(homedir(), '.gemini', 'antigravity', 'plugin_data', 'miliastra-simulator')
@@ -507,10 +507,11 @@ async function ensureWebBackendForWorkspace(realWs) {
     const port = await allocateFreePort();
     record.port = port;
     const entry = resolveWebEntry();
+    const backendModCfg = entry.command === process.execPath ? getBackendModSpawnConfig(join(dataDir, 'mods-state.json')) : { nodeArgs: [], env: {} };
     const proc = spawn(
       entry.command,
-      [...entry.prefixArgs, '--workspace', realWs, '--host', '127.0.0.1', '--port', String(port)],
-      { cwd: realWs, stdio: 'ignore', windowsHide: true, shell: Boolean(entry.shell) }
+      [...backendModCfg.nodeArgs, ...entry.prefixArgs, '--workspace', realWs, '--host', '127.0.0.1', '--port', String(port)],
+      { cwd: realWs, stdio: 'ignore', windowsHide: true, shell: Boolean(entry.shell), env: { ...process.env, ...backendModCfg.env } }
     );
     record.proc = proc;
     proc.on('exit', () => {
@@ -735,6 +736,11 @@ function createProxyServer() {
           return;
         }
         const result = modManager.setModEnabled(modId, Boolean(body?.enabled));
+        if (result.ok && result.requiresBackendRestart && webInstances.size > 0) {
+          const running = [...webInstances.values()];
+          webInstances.clear();
+          await Promise.all(running.map(r => killWebProc(r.proc).catch(() => {})));
+        }
         const status = result.ok ? 200 : (result.statusCode || 400);
         res.writeHead(status, {
           'content-type': 'application/json; charset=utf-8',

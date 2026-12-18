@@ -17,6 +17,20 @@
 
 ---
 
+## 2026-12-18 — 新增 `backend` 类型 Mod 机制与 `fix-sibling-order` 补丁
+
+### 根因与变更
+1. **定位背景遮挡全屏根因**：
+   - 上游 `beyond-simulator-web`（`dist/server.js`、`dist/worker.js`）与 `beyond-simulator-mcp`（`dist/index.js`、`dist/worker.js`）在 `GetSiblingIndex()` / `SetSiblingIndex(t)` 中存在 `length - 1 - i` / `r - t` 索引反转，导致 Lua 调用 `SetAsFirstSibling()`（本意沉底）反被移至末尾置顶、`SetAsLastSibling()` 反被移至 `0` 沉底。在依赖 `Sibling` 排序的复杂 UI 测试存档中，进入试玩后全屏背景图层会反盖前景界面。
+2. **新增 `type: 'backend'` Mod 机制 (`mods/index.mjs`, `mods/backend-register.mjs`, `mods/backend-loader.mjs`, `sidecars/web/main.mjs`, `bin/mcp-workspace-router.mjs`)**：
+   - 通过 `--import` 注入 `module.registerHooks()`（Node <22.15 回退 `module.register()`），无需修改 `node_modules` 即可在运行时热修补上游 Node 后端与 `worker_threads`（透传 `--import` 绕过上游 `execArgv: []`）。
+   - `sidecars/web/main.mjs` 在 `/__qxqy_mods/toggle` 切换 `backend` 类 Mod 时自动重启活跃 Web 后端实例。
+3. **新增内置 Mod (`mods/fix-sibling-order.mod.mjs`)**：
+   - 恢复 `GetSiblingIndex` / `SetSiblingIndex` 正向索引语义（带双锚点校验、文件末尾幂等标记以保留第 1 行 shebang，以及 `anchor_not_found` 安全降级）。
+   - 实测复杂 UI 测试存档进入试玩后，背景容器恢复至最底层（`i: 0`），前景节点与交互按钮层级完全正常。
+
+---
+
 ## 2026-12-16 — v1.4.0：对齐上游 1.0.x 全面扩展 `.gil` ↔ 模拟器转换能力与 README 同步
 
 ### 已完成变更
