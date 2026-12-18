@@ -17,7 +17,9 @@
 | :--- | :--- | :--- |
 | **多工作区自动绑定** | `hooks.json` 实时同步活跃工作区 → `bin/mcp-workspace-router.mjs` 动态进程池 | 告别每建一个游戏手改 `--workspace`，`ws-<hash>:project-<n>` 句柄隔离支持多项目并发零冲突 |
 | **右侧内嵌模拟器与多实例隔离** | `sidecars/web/` 同源回环反代 + `open_qxqy_studio` MCP App + 多实例切换 | 自动剥离 `/editor` 与 `/editor/play` 的 `frame-ancestors`、解决冷启动 `ECONNREFUSED` 竞态、沙箱 `.gia` 导出自动落盘，并支持多实例完全隔离工作区与一键「初始化实例」 |
-| **原生 `aux_pane` 分屏联动** | 顶栏 **🔄 同步编辑器** + **📎 附带存档到对话** + **一键推送 GUID 账本** | AI 改完存档一键热重载右侧编辑器，通过官方 `ui/update-model-context` 直接把工作区/`.save.json`/`.gil` 挂进对话上下文 |
+| **原生 `aux_pane` 分屏联动** | 顶栏 **🔄 同步** + **📎 附带对话** + **推送 GUID** + SSE 双向事件流 | AI 改完存档或触发指令后通过 `/__qxqy_live/events` 自动刷新右侧编辑器/切页/提示；官方 `ui/update-model-context` 直接挂进对话上下文 |
+| **左侧直连右侧全权控制** | `qxqy_live_control` MCP 工具 + Sidecar 会话追踪（`/__qxqy_live/*`） | 左侧 AI 可直接分片读取/修改右侧正在运行的编辑器内存会话（`editor_get/patch/save/load`）、直读并操控试玩运行态与 Lua/服务端日志（`play_get/control`）、抓取前端报错（`client_logs`）、切换视图、开关 Mod、管理实例与 `.gil` 工作台 |
+| **MCP 防单帧断连与自愈** | `lib/router/frame-guard.mjs` + 下游 `beyond-simulator-mcp` 存活自愈 | `qxqy_studio_get` 等超大快照自动落盘至 `.qxqy-mcp-cache/` 并返回紧凑摘要，杜绝单帧超限打断 MCP 管道；下游崩溃/超时自动清理并重连（支持 `reconnect_backend`） |
 | **可视化 `.gil` 双向工作台** | 统一 `app_gil_workbench` 面板：目录接入、按目录历史、可视化提取、两步暂存 Diff 导出 | 零侵入上游代码，支持从真实 `.gil` **一键提取并试玩**，改完后先暂存预览 UI 树 Diff 再安全导出新 `.gil`（绝不覆写原文件） |
 | **上游 1.0.x 全量转换引擎** | `lib/gil-parser/`（支持稀疏新格式 `.gil`、`serverLogic` 1.0.x 与 1.0.x 控件契约） | 自动提取 `variables.defs`（23 种类型）、`signalSchemas`（18 种参数类型）、1–16 人 `playerCount`、局内/镜像存档脚手架、模板引用原生 GUID、界面/全屏动效与 Lua 递归 `require` 闭包，并兼容空稀疏 `.gil` 自动合成「默认布局」 |
 | **七步 TDD 物理硬门禁** | `rules/AGENTS.md` + `scripts/qxqy-hook-engine.mjs` 五大生命周期钩子 | 将纯提示词软约束升级为系统级硬拦截（Steps 1–4 锁模拟器、2D/3D 语料隔离、盲测物理封杀读源码与按名 `click`、未清账 GUID 锁实机同步、Stop 校验试玩证据） |
@@ -135,7 +137,7 @@ npm run install:unix
 ## 运行自动化测试
 
 ```bash
-# 全量单元测试 + 真实 MCP/Sidecar 冒烟回归（22 项）
+# 全量单元测试 + 真实 MCP/Sidecar 冒烟回归（24 项）
 npm test
 
 # 可选：对本地真实 7.2.0 .gil 样本库执行无损往返回归
@@ -147,7 +149,8 @@ QXQY_REAL_GIL_DIR="/path/to/gil-samples" npm run test:real-gil
 2. 五大物理 Hook 硬门禁（含 `.qxqy-gates.json` 灵活松绑开关与盲测锁 TTL 治理）；
 3. 真实 `beyond-simulator-mcp` 的多工作区动态路由、句柄命名空间隔离与 MCP App 工作台资源；
 4. 真实 `beyond-simulator-web` 的 Sidecar 回环同源反代、`frame-ancestors` 精准剥离、`.gia` 导出自动落盘与非回环 403 防护；
-5. 独立 `lib/gil-parser/` 的 `.gil`/`.gia` 容器校验、无损 Protobuf 编解码、稀疏空白 `.gil` 合成默认布局、跨模板与 `require` 依赖闭包、1.0.x `serverLogic`（`variables.defs`/`signalSchemas`/`playerCount`/保留变量保护）与控件转换、Lua 静态体检及回写全顶层段字节级无损校验。
+5. 独立 `lib/gil-parser/` 的 `.gil`/`.gia` 容器校验、无损 Protobuf 编解码、稀疏空白 `.gil` 合成默认布局、跨模板与 `require` 依赖闭包、1.0.x `serverLogic`（`variables.defs`/`signalSchemas`/`playerCount`/保留变量保护）与控件转换、Lua 静态体检及回写全顶层段字节级无损校验；
+6. MCP 单帧体积保护（`.qxqy-mcp-cache/` 自动落盘与帧上限截断）以及 `qxqy_live_control` / Sidecar `/__qxqy_live/*` SSE 双向控制总线。
 
 ---
 
