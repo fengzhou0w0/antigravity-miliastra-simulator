@@ -20,6 +20,7 @@ import { buildRouterExtraTools } from '../lib/router/tool-definitions.mjs';
 import { handleAppToolCall } from '../lib/router/app-handlers.mjs';
 import { handleLiveControlCall } from '../lib/router/live-control.mjs';
 import { guardMcpToolResult, serializeSafeRpcMessage } from '../lib/router/frame-guard.mjs';
+import { getBackendModSpawnConfig } from '../mods/index.mjs';
 
 const STUDIO_RESOURCE_URI = 'ui://miliastra-simulator/studio.html';
 const SUPPORTED_PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -187,7 +188,8 @@ class BackendProcess {
     this.stderrTail = '';
 
     const entry = resolveBackendEntry();
-    const args = [...entry.prefixArgs, '--workspace', workspace];
+    const backendModCfg = entry.command === process.execPath ? getBackendModSpawnConfig() : { nodeArgs: [], env: {} };
+    const args = [...backendModCfg.nodeArgs, ...entry.prefixArgs, '--workspace', workspace];
     if (webUrl) args.push('--web-url', webUrl);
 
     this.child = spawn(entry.command, args, {
@@ -195,7 +197,7 @@ class BackendProcess {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
       shell: Boolean(entry.shell),
-      env: { ...process.env, QXQY_WORKSPACE: workspace, ...(webUrl ? { QXQY_WEB_URL: webUrl } : {}) },
+      env: { ...process.env, ...backendModCfg.env, QXQY_WORKSPACE: workspace, ...(webUrl ? { QXQY_WEB_URL: webUrl } : {}) },
     });
 
     this.child.stderr.setEncoding('utf8');
