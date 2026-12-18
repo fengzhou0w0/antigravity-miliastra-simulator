@@ -23,9 +23,87 @@ mkdirSync(defaultScratch, { recursive: true });
 const wsStateFile = join(dataDir, 'workspaces.json');
 const wbStateFile = join(dataDir, 'gil-workbench.json');
 const webInstances = new Map(); // realWsPath -> { port, proc, ready, readyPromise, lastUsedAt }
+const activeEditorSessions = new Map(); // realWsPath -> { sessionId, mode, updatedAt, port }
+const sseClients = new Set(); // Set<ServerResponse>
+const clientLogs = []; // Ring buffer of browser runtime/console errors (max 200)
+const MAX_CLIENT_LOGS = 200;
+const VALID_SESSION_ID_RE = /^[a-zA-Z0-9_-]{1,100}$/;
 let nextBackendPort = Number(process.env.QXQY_BACKEND_BASE_PORT || 4181);
 const SIDECAR_CSRF_TOKEN = randomBytes(16).toString('hex');
 const WEB_IDLE_TTL_MS = 30 * 60 * 1000;
+let lastSessionPersistAt = 0;
+
+function recordActiveSession(realWs, sessionId, mode = 'editor', port = null) {
+  if (!realWs || typeof sessionId !== 'string' || !VALID_SESSION_ID_RE.test(sessionId)) return;
+  const prev = activeEditorSessions.get(realWs);
+  const now = Date.now();
+  const next = {
+    sessionId,
+    mode: mode === 'play' ? 'play' : 'editor',
+    updatedAt: now,
+    port: port ?? prev?.port ?? null,
+  };
+  activeEditorSessions.set(realWs, next);
+  if (!prev || prev.sessionId !== next.sessionId || prev.mode !== next.mode || now - lastSessionPersistAt > 5000) {
+    lastSessionPersistAt = now;
+    try {
+      writeState(s => {
+        s.activeEditorSessions = s.activeEditorSessions || {};
+        s.activeEditorSessions[realWs] = next;
+      });
+    } catch {}
+  }
+}
+
+function pushClientLog(entry) {
+  const item = {
+    ts: Date.now(),
+    level: String(entry?.level || 'error').slice(0, 20),
+    source: String(entry?.source || 'browser').slice(0, 40),
+    message: String(entry?.message || '').slice(0, 2000),
+    stack: entry?.stack ? String(entry.stack).slice(0, 2000) : '',
+    url: entry?.url ? String(entry.url).slice(0, 500) : '',
+    sessionId: entry?.sessionId && VALID_SESSION_ID_RE.test(String(entry.sessionId)) ? String(entry.sessionId) : '',
+  };
+  clientLogs.push(item);
+  if (clientLogs.length > MAX_CLIENT_LOGS) {
+    clientLogs.splice(0, clientLogs.length - MAX_CLIENT_LOGS);
+  }
+  return item;
+}
+
+function broadcastLiveEvent(eventName, payload = {}) {
+  const safeName = String(eventName || 'command').replace(/[^a-zA-Z0-9_.-]/g, '_');
+  const frame = `event: ${safeName}\ndata: ${JSON.stringify(payload)}\n\n`;
+  let delivered = 0;
+  for (const client of sseClients) {
+    try {
+      if (!client.writableEnded && !client.destroyed) {
+        client.write(frame);
+        delivered++;
+      } else {
+        sseClients.delete(client);
+      }
+    } catch {
+      sseClients.delete(client);
+    }
+  }
+  return delivered;
+}
+
+setInterval(() => {
+  for (const client of sseClients) {
+    try {
+      if (!client.writableEnded && !client.destroyed) {
+        client.write(': ping\n\n');
+      } else {
+        sseClients.delete(client);
+      }
+    } catch {
+      sseClients.delete(client);
+    }
+  }
+}, 25000).unref();
 
 const SESSION_SHIM_JS = `(function(){
   try {
@@ -36,13 +114,14 @@ const SESSION_SHIM_JS = `(function(){
     if (qsSid && VALID.test(qsSid)) {
       sessionStorage.setItem(KEY, qsSid);
     }
+    var stored = (qsSid && VALID.test(qsSid)) ? qsSid : sessionStorage.getItem(KEY);
     if (location.pathname === '/editor/play') {
       var hashSid = '';
       try { hashSid = decodeURIComponent(location.hash.slice(1)); } catch {}
       if (hashSid && VALID.test(hashSid)) {
-        sessionStorage.setItem(KEY, hashSid);
+        stored = hashSid;
+        sessionStorage.setItem(KEY, stored);
       } else {
-        var stored = (qsSid && VALID.test(qsSid)) ? qsSid : sessionStorage.getItem(KEY);
         if (!stored || !VALID.test(stored)) {
           var bytes = new Uint8Array(16);
           crypto.getRandomValues(bytes);
@@ -51,6 +130,78 @@ const SESSION_SHIM_JS = `(function(){
         }
         history.replaceState(null, '', location.pathname + location.search + '#' + encodeURIComponent(stored));
       }
+    } else if (!stored || !VALID.test(stored)) {
+      var ebytes = new Uint8Array(16);
+      crypto.getRandomValues(ebytes);
+      stored = Array.from(ebytes, function(b){ return b.toString(16).padStart(2, '0'); }).join('');
+      sessionStorage.setItem(KEY, stored);
+    }
+
+    var mode = location.pathname.indexOf('/editor/play') === 0 ? 'play' : 'editor';
+    try {
+      fetch('/__qxqy_live/register_session', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId: stored, mode: mode, url: location.href })
+      }).catch(function(){});
+    } catch {}
+
+    if (!window.__qxqyLiveHooked) {
+      window.__qxqyLiveHooked = true;
+      function sendClientLog(level, source, message, stack) {
+        try {
+          fetch('/__qxqy_live/client_log', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              level: level,
+              source: source,
+              message: String(message || '').slice(0, 2000),
+              stack: stack ? String(stack).slice(0, 2000) : '',
+              url: location.href,
+              sessionId: sessionStorage.getItem(KEY) || stored || ''
+            })
+          }).catch(function(){});
+        } catch {}
+      }
+      window.addEventListener('error', function(ev) {
+        sendClientLog('error', 'window.onerror', ev && ev.message ? ev.message : 'Script error', ev && ev.error && ev.error.stack ? ev.error.stack : '');
+      });
+      window.addEventListener('unhandledrejection', function(ev) {
+        var r = ev && ev.reason;
+        sendClientLog('error', 'unhandledrejection', r && r.message ? r.message : String(r || 'Unhandled rejection'), r && r.stack ? r.stack : '');
+      });
+      if (typeof console !== 'undefined' && typeof console.error === 'function') {
+        var origConsoleError = console.error.bind(console);
+        console.error = function() {
+          try {
+            var parts = [];
+            for (var i = 0; i < arguments.length; i++) {
+              var a = arguments[i];
+              parts.push(typeof a === 'string' ? a : (a && a.message ? a.message : String(a)));
+            }
+            sendClientLog('error', 'console.error', parts.join(' '), '');
+          } catch {}
+          return origConsoleError.apply(console, arguments);
+        };
+      }
+      try {
+        var es = new EventSource('/__qxqy_live/events');
+        es.addEventListener('reload_editor', function(ev) {
+          try {
+            var data = ev && ev.data ? JSON.parse(ev.data) : {};
+            if (data && data.sessionId && VALID.test(data.sessionId)) {
+              sessionStorage.setItem(KEY, data.sessionId);
+            }
+            if (location.pathname === '/editor' || location.pathname === '/editor/' || location.pathname === '/editor/index.html') {
+              location.reload();
+            }
+          } catch {}
+        });
+        es.addEventListener('reload_page', function() {
+          location.reload();
+        });
+      } catch {}
     }
   } catch {}
 })();`;
@@ -490,6 +641,43 @@ function readRequestBody(req, maxBytes = 64 * 1024 * 1024) {
   });
 }
 
+function forwardJsonPost(port, path, payload, timeoutMs = 30000) {
+  return new Promise((resolvePost, rejectPost) => {
+    const bodyStr = JSON.stringify(payload || {});
+    const req = httpRequest(
+      {
+        host: '127.0.0.1',
+        port,
+        path,
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(bodyStr, 'utf8'),
+          host: `127.0.0.1:${port}`,
+        },
+        timeout: timeoutMs,
+      },
+      res => {
+        const chunks = [];
+        res.on('data', c => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          let parsed = null;
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            parsed = { raw: text };
+          }
+          resolvePost({ statusCode: res.statusCode || 200, data: parsed });
+        });
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error(`Upstream POST ${path} timed out`)));
+    req.on('error', rejectPost);
+    req.end(bodyStr);
+  });
+}
+
 function createProxyServer() {
   return createServer(async (req, res) => {
     if (!isAllowedLoopbackRequest(req)) {
@@ -577,6 +765,191 @@ function createProxyServer() {
       return;
     }
 
+    // Live bidirectional control & observability endpoints
+    if (req.method === 'GET' && reqPath === '/__qxqy_live/status') {
+      const activeWs = resolveActiveInstanceWorkspace();
+      const webRec = webInstances.get(activeWs);
+      const stateSnapshot = readState();
+      const activeSession =
+        activeEditorSessions.get(activeWs) ||
+        stateSnapshot?.activeEditorSessions?.[activeWs] ||
+        null;
+      res.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+        'access-control-allow-origin': '*',
+      });
+      res.end(
+        JSON.stringify(
+          {
+            ok: true,
+            activeWorkspace: activeWs,
+            proxyOrigin: stateSnapshot?.proxyOrigin || `http://127.0.0.1:${Number(process.env.QXQY_PROXY_PORT || 4173)}`,
+            webPort: webRec?.port || stateSnapshot?.webPorts?.[activeWs] || null,
+            webReady: Boolean(webRec?.ready),
+            activeSession,
+            allSessions: Object.fromEntries(activeEditorSessions.entries()),
+            sseClientCount: sseClients.size,
+            clientLogCount: clientLogs.length,
+            mods: modManager.getStatus(),
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+
+    if (req.method === 'GET' && reqPath === '/__qxqy_live/events') {
+      res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache, no-transform',
+        connection: 'keep-alive',
+        'access-control-allow-origin': '*',
+      });
+      res.write(`event: hello\ndata: ${JSON.stringify({ ok: true, ts: Date.now() })}\n\n`);
+      sseClients.add(res);
+      req.on('close', () => {
+        sseClients.delete(res);
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && reqPath === '/__qxqy_live/register_session') {
+      try {
+        const raw = await readRequestBody(req, 16 * 1024);
+        const body = raw.length > 0 ? JSON.parse(raw.toString('utf8')) : {};
+        const sid = String(body?.sessionId || '').trim();
+        if (!VALID_SESSION_ID_RE.test(sid)) {
+          res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, error: 'Invalid sessionId' }));
+          return;
+        }
+        const activeWs = resolveActiveInstanceWorkspace();
+        recordActiveSession(activeWs, sid, body?.mode, webInstances.get(activeWs)?.port || null);
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(JSON.stringify({ ok: true, sessionId: sid, workspace: activeWs }));
+      } catch (err) {
+        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && reqPath === '/__qxqy_live/client_log') {
+      try {
+        const raw = await readRequestBody(req, 32 * 1024);
+        const body = raw.length > 0 ? JSON.parse(raw.toString('utf8')) : {};
+        pushClientLog(body);
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(JSON.stringify({ ok: true, count: clientLogs.length }));
+      } catch (err) {
+        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
+      }
+      return;
+    }
+
+    if (req.method === 'GET' && reqPath === '/__qxqy_live/client_logs') {
+      const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+      const limit = Math.max(1, Math.min(200, Number(urlObj.searchParams.get('limit')) || 50));
+      const clear = urlObj.searchParams.get('clear') === '1';
+      const slice = clientLogs.slice(-limit);
+      if (clear) clientLogs.length = 0;
+      res.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+        'access-control-allow-origin': '*',
+      });
+      res.end(JSON.stringify({ ok: true, count: slice.length, logs: slice }, null, 2));
+      return;
+    }
+
+    if (req.method === 'POST' && reqPath === '/__qxqy_live/command') {
+      if (req.headers['x-qxqy-token'] !== SIDECAR_CSRF_TOKEN) {
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Forbidden: invalid x-qxqy-token' }));
+        return;
+      }
+      try {
+        const raw = await readRequestBody(req, 256 * 1024);
+        const body = raw.length > 0 ? JSON.parse(raw.toString('utf8')) : {};
+        const delivered = broadcastLiveEvent(body?.event || 'command', body?.payload || {});
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(JSON.stringify({ ok: true, delivered }));
+      } catch (err) {
+        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && reqPath === '/__qxqy_live/editor_api') {
+      if (req.headers['x-qxqy-token'] !== SIDECAR_CSRF_TOKEN) {
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Forbidden: invalid x-qxqy-token' }));
+        return;
+      }
+      try {
+        const raw = await readRequestBody(req, 16 * 1024 * 1024);
+        const body = raw.length > 0 ? JSON.parse(raw.toString('utf8')) : {};
+        const action = String(body?.action || '').trim();
+        if (!action || !/^[a-zA-Z0-9_-]+$/.test(action)) {
+          res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, error: 'Invalid editor action' }));
+          return;
+        }
+        let targetWs = resolveActiveInstanceWorkspace();
+        if (typeof body?.workspace === 'string' && body.workspace.trim()) {
+          const absTarget = resolve(body.workspace.trim());
+          const known = getKnownWorkspacesSet();
+          if (!known.has(normalizeKnownWorkspacePath(absTarget))) {
+            res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, error: `Forbidden: unknown workspace ${absTarget}` }));
+            return;
+          }
+          mkdirSync(absTarget, { recursive: true });
+          targetWs = realpathSync(absTarget);
+        }
+        const targetPort = await ensureWebBackendForWorkspace(targetWs);
+        const stateSnapshot = readState();
+        const reqSid = typeof body?.sessionId === 'string' ? body.sessionId.trim() : '';
+        const payloadSid = typeof body?.payload?.sessionId === 'string' ? body.payload.sessionId.trim() : '';
+        const trackedSid =
+          activeEditorSessions.get(targetWs)?.sessionId ||
+          stateSnapshot?.activeEditorSessions?.[targetWs]?.sessionId ||
+          '';
+        const effectiveSessionId = [reqSid, payloadSid, trackedSid].find(s => s && VALID_SESSION_ID_RE.test(s)) || 'qxqy-default-live-session';
+        recordActiveSession(targetWs, effectiveSessionId, 'editor', targetPort);
+
+        const upstreamPayload = {
+          ...(body?.payload && typeof body.payload === 'object' ? body.payload : {}),
+          sessionId: effectiveSessionId,
+        };
+        const upstreamRes = await forwardJsonPost(
+          targetPort,
+          `/editor/api/${encodeURIComponent(action)}`,
+          upstreamPayload,
+          Number(body?.timeoutMs) || 30000
+        );
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(
+          JSON.stringify({
+            ok: upstreamRes.statusCode >= 200 && upstreamRes.statusCode < 300 && upstreamRes.data?.ok !== false,
+            sessionId: effectiveSessionId,
+            workspace: targetWs,
+            webPort: targetPort,
+            statusCode: upstreamRes.statusCode,
+            data: upstreamRes.data,
+          })
+        );
+      } catch (err) {
+        res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
+      }
+      return;
+    }
+
     // Reset & restart the beyond-simulator-web backend for the specified (or active) instance workspace
     if (req.method === 'POST' && reqPath === '/__qxqy_proxy_reset_instance') {
       if (req.headers['x-qxqy-token'] !== SIDECAR_CSRF_TOKEN) {
@@ -642,6 +1015,15 @@ function createProxyServer() {
     const forwardOnce = async (retried) => {
       const activeWs = resolveActiveInstanceWorkspace();
       const targetPort = await ensureWebBackendForWorkspace(activeWs);
+      if (isEditorHtmlReq || isPlayHtmlReq) {
+        try {
+          const u = new URL(req.url || '/', 'http://127.0.0.1');
+          const qsSid = u.searchParams.get('sessionId');
+          if (qsSid && VALID_SESSION_ID_RE.test(qsSid)) {
+            recordActiveSession(activeWs, qsSid, isPlayHtmlReq ? 'play' : 'editor', targetPort);
+          }
+        } catch {}
+      }
       const targetHost = `127.0.0.1:${targetPort}`;
       const outHeaders = { ...req.headers, host: targetHost };
       if (shouldInjectHtml || shouldTransformAsset) outHeaders['accept-encoding'] = 'identity';
