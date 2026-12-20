@@ -29,7 +29,7 @@ jobs:
           TAG="${INPUT_TAG:-$GITHUB_REF_NAME}"
           VER="${TAG#v}"
           echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
-          echo "RELEASE_TITLE=${TAG} — Antigravity Miliastra Simulator" >> "$GITHUB_ENV"
+          echo "RELEASE_TITLE=${TAG} — 反重力千星模拟器" >> "$GITHUB_ENV"
 
           NOTES_FILE="docs/release-notes/${TAG}.md"
           if [ -f "$NOTES_FILE" ]; then
@@ -52,7 +52,7 @@ jobs:
               }
               const section = start !== -1 ? lines.slice(start, end).join("\n").trim() : "";
               const body = [
-                `## Antigravity Miliastra Simulator v${ver}`,
+                `## 反重力千星模拟器 v${ver}`,
                 "",
                 section || `Release v${ver}`,
                 "",

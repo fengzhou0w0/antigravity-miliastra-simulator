@@ -9,7 +9,8 @@
 
 ### 调整
 - **对齐上游 1.1.0 `mirrorCenter` 结构（`lib/gil-parser/save-bridge.mjs`）**：补齐 `notificationTemplates` 与 `notifications` 等完整五键默认结构，并同步更新 `README.md`、`RUNTIME_LOCK.json` 与对应测试断言。
-- **精简全部发行版说明（`CHANGELOG.md`、`docs/release-notes/*.md`）**：将 `v1.0.0`～`v1.5.0` 全部发行说明重写为简体中文并压缩到每条 1～3 句话，方便后续快速查阅。
+- **精简全部发行版说明（`CHANGELOG.md`、`docs/release-notes/*.md`）**：将 `v1.0.0`～`v1.5.0` 全部发行说明重写为简体中文并压缩到每条 1～3 句话，并同步更新了线上全部 13 个历史 GitHub Release 页面。
+- **优化 `README.md` 与发行标题**：主标题改为「反重力千星模拟器」，补充上游模拟器与千星图片编辑器核心内容，精简本项目各模块简介，并将文档、研究历程与协议合并为文档树。
 
 ## [1.5.0] - 2026-12-20
 
