@@ -111,40 +111,43 @@ const SESSION_SHIM_JS = `(function(){
     var VALID = /^[a-zA-Z0-9_-]{1,100}$/;
     var params = new URLSearchParams(location.search);
     var qsSid = params.get('sessionId');
-    if (qsSid && VALID.test(qsSid)) {
-      sessionStorage.setItem(KEY, qsSid);
-    }
-    var stored = (qsSid && VALID.test(qsSid)) ? qsSid : sessionStorage.getItem(KEY);
-    if (location.pathname === '/editor/play') {
-      var hashSid = '';
-      try { hashSid = decodeURIComponent(location.hash.slice(1)); } catch {}
-      if (hashSid && VALID.test(hashSid)) {
-        stored = hashSid;
-        sessionStorage.setItem(KEY, stored);
-      } else {
-        if (!stored || !VALID.test(stored)) {
-          var bytes = new Uint8Array(16);
-          crypto.getRandomValues(bytes);
-          stored = Array.from(bytes, function(b){ return b.toString(16).padStart(2, '0'); }).join('');
-          sessionStorage.setItem(KEY, stored);
-        }
-        history.replaceState(null, '', location.pathname + location.search + '#' + encodeURIComponent(stored));
+    var isReviewMode = location.pathname === '/editor/play' && params.get('review') === '1';
+    var stored = isReviewMode ? '' : ((qsSid && VALID.test(qsSid)) ? qsSid : sessionStorage.getItem(KEY));
+    if (!isReviewMode) {
+      if (qsSid && VALID.test(qsSid)) {
+        sessionStorage.setItem(KEY, qsSid);
       }
-    } else if (!stored || !VALID.test(stored)) {
-      var ebytes = new Uint8Array(16);
-      crypto.getRandomValues(ebytes);
-      stored = Array.from(ebytes, function(b){ return b.toString(16).padStart(2, '0'); }).join('');
-      sessionStorage.setItem(KEY, stored);
-    }
+      if (location.pathname === '/editor/play') {
+        var hashSid = '';
+        try { hashSid = decodeURIComponent(location.hash.slice(1)); } catch {}
+        if (hashSid && VALID.test(hashSid)) {
+          stored = hashSid;
+          sessionStorage.setItem(KEY, stored);
+        } else {
+          if (!stored || !VALID.test(stored)) {
+            var bytes = new Uint8Array(16);
+            crypto.getRandomValues(bytes);
+            stored = Array.from(bytes, function(b){ return b.toString(16).padStart(2, '0'); }).join('');
+            sessionStorage.setItem(KEY, stored);
+          }
+          history.replaceState(null, '', location.pathname + location.search + '#' + encodeURIComponent(stored));
+        }
+      } else if (!stored || !VALID.test(stored)) {
+        var ebytes = new Uint8Array(16);
+        crypto.getRandomValues(ebytes);
+        stored = Array.from(ebytes, function(b){ return b.toString(16).padStart(2, '0'); }).join('');
+        sessionStorage.setItem(KEY, stored);
+      }
 
-    var mode = location.pathname.indexOf('/editor/play') === 0 ? 'play' : 'editor';
-    try {
-      fetch('/__qxqy_live/register_session', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ sessionId: stored, mode: mode, url: location.href })
-      }).catch(function(){});
-    } catch {}
+      var mode = location.pathname.indexOf('/editor/play') === 0 ? 'play' : 'editor';
+      try {
+        fetch('/__qxqy_live/register_session', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ sessionId: stored, mode: mode, url: location.href })
+        }).catch(function(){});
+      } catch {}
+    }
 
     if (!window.__qxqyLiveHooked) {
       window.__qxqyLiveHooked = true;

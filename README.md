@@ -7,7 +7,7 @@
 
 将《原神》千星奇域（Miliastra Wonderland）**2D + Lua AI 游戏工作流**、**DeepSeek Harness 同款全栈体验**与 **`.gil` / `.gia` 无损双向可视化工作台** 原生带入 **Google Antigravity 2.0** 的开源插件项目（与配套知识库插件 `miliastra-toolbox` 组成完整双插件工作台）。
 
-> 本项目基于 [duduk233/miliastra-beyond-simulator](https://github.com/duduk233/miliastra-beyond-simulator)（`GPL-3.0`，当前锁定 `beyond-simulator-mcp@1.0.1` / `beyond-simulator-web@1.0.2`）与 [duduk233/Miliastra-image-editor-webui](https://github.com/duduk233/Miliastra-image-editor-webui)（`GPL-3.0`）的开源生态构建，并遵循 **GNU GPL v3.0 or later** 协议开源。完整致谢与第三方声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+> 本项目基于 [duduk233/miliastra-beyond-simulator](https://github.com/duduk233/miliastra-beyond-simulator)（`GPL-3.0`，当前锁定 `beyond-simulator-mcp@1.1.0` / `beyond-simulator-web@1.1.0`，[上游版本更新记录](https://docs.qq.com/doc/DQ0N2dHpnSktIUmpu)）与 [duduk233/Miliastra-image-editor-webui](https://github.com/duduk233/Miliastra-image-editor-webui)（`GPL-3.0`）的开源生态构建，并遵循 **GNU GPL v3.0 or later** 协议开源。完整致谢与第三方声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。 已适配上游 1.1.0（DSH 3.1.0）的 AI 双向原生试玩批注（`qxqy_studio_play_annotate`）与服务端实体节点图 GIA 导出（`qxqy_studio_export` `format: "gia-server"`）。
 
 ---
 

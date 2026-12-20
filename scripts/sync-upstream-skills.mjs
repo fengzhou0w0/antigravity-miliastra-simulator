@@ -13,6 +13,7 @@ const skillsRoot = join(repoRoot, 'skills');
 
 const SIM_REPO = 'https://github.com/duduk233/miliastra-beyond-simulator.git';
 const IMG_REPO = 'https://github.com/duduk233/Miliastra-image-editor-webui.git';
+const UPSTREAM_CHANGELOG_URL = 'https://docs.qq.com/doc/DQ0N2dHpnSktIUmpu';
 
 function git(args, cwd) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -90,7 +91,7 @@ try {
   const frontmatter = `---
 name: qxqy-simulator
 description: >-
-  千星奇域 2D+Lua UI 模拟器操作手册：多工作区自动路由句柄 open/save、Authoring JSON 乐观锁 patch、manual 手动确定性时钟试玩与双截图、部分组合 GIA 导出、controlGuidChanges 索引校准及 default_import_file 实机脚本同步。
+  千星奇域 2D+Lua UI 模拟器操作手册：多工作区自动路由句柄 open/save、Authoring JSON 乐观锁 patch、manual 手动确定性时钟试玩与双截图、AI 双向原生试玩批注、部分组合与服务端实体节点图 GIA 导出、controlGuidChanges 索引校准及 default_import_file 实机脚本同步。
 ---
 
 > **Antigravity 动态路由适配提示**：
@@ -115,6 +116,7 @@ description: >-
   // 4. Write upstream provenance lockfile for GPL-3.0 traceability
   const lock = {
     syncedAt: new Date().toISOString(),
+    changelogUrl: UPSTREAM_CHANGELOG_URL,
     license: 'GPL-3.0-or-later',
     upstreams: [
       {

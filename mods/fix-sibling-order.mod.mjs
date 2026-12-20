@@ -69,11 +69,11 @@ export default {
     if (code.includes('/*__qxqy_mod:fix-sibling-order-renderer__*/')) {
       return { applied: true, code, reason: 'already_applied' };
     }
-    const anchor = 's.sortableChildren=!0,e.zIndex=-lt(t.z)';
-    if (!code.includes(anchor)) {
+    const re = /sortableChildren=!0,([a-zA-Z0-9_$]+)\.zIndex=-([a-zA-Z0-9_$]+)\(([a-zA-Z0-9_$]+)\.z\)/;
+    if (!re.test(code)) {
       return { applied: false, code, reason: 'anchor_not_found' };
     }
-    const out = `/*__qxqy_mod:fix-sibling-order-renderer__*/\n${code.replace(anchor, 's.sortableChildren=!0,e.zIndex=lt(t.z)')}`;
+    const out = `/*__qxqy_mod:fix-sibling-order-renderer__*/\n${code.replace(re, 'sortableChildren=!0,$1.zIndex=$2($3.z)')}`;
     return { applied: true, code: out, reason: 'patched' };
   },
 };
