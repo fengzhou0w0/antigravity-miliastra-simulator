@@ -445,6 +445,23 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.equal(existsSync(exKeepDir), true, 'kept gil-extracted subdir must remain');
     assert.equal(existsSync(join(wsA, 'manual-custom.save.json')), true, 'manual save outside gil-extracted must never be removed');
 
+    // Verify studio workbench HTML includes clear-history button, collapsible metrics toggle (default collapsed), and high-contrast select styles
+    assert.ok(appHtml.includes('id="btn-clear-history"'), 'workbench must include clear history button');
+    assert.ok(appHtml.includes('id="btn-toggle-metrics"'), 'workbench must include metrics row toggle button');
+    assert.ok(appHtml.includes('.metrics { display: none;'), 'metrics row must be collapsed by default');
+    assert.ok(appHtml.includes('.card select, .card input[type="text"]'), 'card selects and inputs must define distinct contrast styles');
+
+    // Verify clear_history action clears directory history cleanly
+    const clearHistRes = await rpc('tools/call', {
+      name: 'app_gil_workbench',
+      arguments: {
+        action: 'clear_history',
+      },
+    });
+    assert.ok(!clearHistRes.isError, `clear_history failed: ${JSON.stringify(clearHistRes)}`);
+    assert.equal(clearHistRes.structuredContent.ok, true);
+    assert.deepEqual(clearHistRes.structuredContent.history, []);
+
     // Open project in wsA
     const openA = await rpc('tools/call', { name: 'qxqy_project_open', arguments: {} });
     const handleA = openA.structuredContent.handle;
