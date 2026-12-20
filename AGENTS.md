@@ -21,3 +21,9 @@
 在本仓库下每次完成开发或修复并通过验证（`npm test` 与 `node lib/runtime-lock.mjs --check --strict` 全绿）后，**自动执行以下收尾动作，无需等待用户催促**：
 1. 刷新本地已安装插件：`pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1 -SkipNpmInstall -SkipUpstreamSync`（若删除了仓库文件，如旧 Mod，同步清理 `~/.gemini/config/plugins/miliastra-simulator/` 下的同名残留文件）；
 2. 自动 `git add`、`git commit`（提交信息清晰说明改动）并 `git push` 到 `origin main`。
+
+## 3. 变更日志与发行版说明规范
+- **全中文精简表达**：`CHANGELOG.md` 与 `docs/release-notes/*.md` 的所有发行版及未发布说明必须全部使用简体中文描述（仅保留必要的代码标识符、文件路径、版本号与命令）。
+- **每件事 1～3 句话**：每条变更只说明“改了什么、解决什么问题或带来什么结果”，严格控制在 1～3 句话以内，不堆砌实现细节。
+- **每次 commit 必记账**：今后每次 `commit` 前，必须同步在 `CHANGELOG.md` 顶部的 `## [Unreleased]` 区块下写明本次改动（按 `### 新增` / `### 调整` / `### 修复` / `### 优化` 分类），便于发布新版本时直接检索距离上次发行版累计修改了哪些内容。
+- **发版收口**：发布新版本时，将 `## [Unreleased]` 下的条目整体归入 `## [x.y.z] - YYYY-MM-DD`，复核全部为 1～3 句中文后留空新的 `## [Unreleased]`。

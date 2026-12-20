@@ -1,281 +1,172 @@
-# Changelog
+# 更新日志
 
-All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliastra-simulator`) will be documented in this file.
+本文件记录 **Antigravity Miliastra Simulator**（`antigravity-miliastra-simulator`）的全部重要变更。每次提交前请先将本次改动写入 `[Unreleased]` 区块，每条保持简体中文、1～3 句话以内。
+
+## [Unreleased]
+
+### 新增
+- **仓库维护约定（`AGENTS.md`）**：新增本仓库专属维护规则，明确上游同步下游全量对齐、自动部署推送流程，以及全中文精简变更日志规范。
+
+### 调整
+- **对齐上游 1.1.0 `mirrorCenter` 结构（`lib/gil-parser/save-bridge.mjs`）**：补齐 `notificationTemplates` 与 `notifications` 等完整五键默认结构，并同步更新 `README.md`、`RUNTIME_LOCK.json` 与对应测试断言。
+- **精简全部发行版说明（`CHANGELOG.md`、`docs/release-notes/*.md`）**：将 `v1.0.0`～`v1.5.0` 全部发行说明重写为简体中文并压缩到每条 1～3 句话，方便后续快速查阅。
 
 ## [1.5.0] - 2026-12-20
 
-### Added
-- **Upstream 1.1.0 (DSH 3.1.0) Runtime & Changelog Lock (`RUNTIME_LOCK.json`, `scripts/sync-upstream-skills.mjs`, `skills/UPSTREAM_LOCK.json`)**:
-  - Upgraded pinned upstream packages to `beyond-simulator-mcp@1.1.0` and `beyond-simulator-web@1.1.0` (`compatibleRange: ">=1.0.0 <2.0.0"`).
-  - Recorded upstream changelog URL (`https://docs.qq.com/doc/DQ0N2dHpnSktIUmpu`) across lockfiles, sync scripts, and README.
-  - Synced upstream skills (`qxqy-simulator`, `qxqy-game-studio`) to `duduk233/miliastra-beyond-simulator@2f88c2a587` and `duduk233/Miliastra-image-editor-webui@5be2e2799f`.
-- **Upstream 1.1.0 Feature Parity (`sidecars/web/main.mjs`, `scripts/qxqy-hook-engine.mjs`, `rules/AGENTS.md`)**:
-  - Guarded `SESSION_SHIM_JS` against `/editor/play?review=1#<reviewId>` so AI two-way play annotations never overwrite `sessionStorage` or pollute active editor session tracking.
-  - Added `qxqy_studio_play_annotate` to Gate B (Steps 1–4 simulator lock) and documented `qxqy_studio_play_annotate` + `qxqy_studio_export` (`format: "gia-server"`).
+### 新增
+- **锁定上游 1.1.0 运行时与技能**：固定依赖为 `beyond-simulator-mcp@1.1.0` 和 `beyond-simulator-web@1.1.0`，并在锁文件与文档中记录上游更新日志地址。同时同步了 `qxqy-simulator` 与 `qxqy-game-studio` 两个上游技能。
+- **对齐上游 1.1.0 新特性**：在 `SESSION_SHIM_JS` 中隔离 `/editor/play?review=1` 批注页，防止污染当前编辑器会话。门禁 Gate B 与规则文档同步补齐了 `qxqy_studio_play_annotate` 和 `gia-server` 导出说明。
 
-### Changed
-- **Mod Compatibility & Lifecycle (`mods/`)**:
-  - Upgraded `mask-enable-fill` to `v1.2.0` and `nonmask-primitive-radial90` to `v1.1.0` with dual `1.1.x` / `1.0.x` profiles.
-  - **Removed** `fix-sibling-order.mod.mjs` because upstream `1.1.0` already aligns front-to-back `children` ordering with `GetSiblingIndex` / `SetSiblingIndex` and `zIndex = -ht(t.z)`; backend Mod hook infrastructure (`mods/backend-register.mjs`) is retained for future hot-patches.
+### 调整
+- **Mod 兼容升级与精简**：将 `mask-enable-fill` 升级至 `v1.2.0`、`nonmask-primitive-radial90` 升级至 `v1.1.0`，兼容 `1.1.x` 与 `1.0.x`。因上游 `1.1.0` 已修复子节点排序，移除了 `fix-sibling-order.mod.mjs`，仅保留后端 Mod 注入能力。
 
-### Fixed
-- **Right-Hand Panel Mod Toggle Reliability (`sidecars/web/main.mjs`, `lib/gil-workbench/studio-app-html.mjs`, `lib/router/app-handlers.mjs`, `bin/mcp-workspace-router.mjs`)**:
-  - Added `ownsFixedPort` guard in `sidecars/web/main.mjs` so secondary Sidecar instances no longer overwrite `workspaces.json` `proxyToken`.
-  - Added `OPTIONS` CORS preflight support (preserving `x-qxqy-token` CSRF validation) on `/__qxqy_mods/toggle` and automatic direct fetch fallback when the host rejects `app_gil_workbench(set_mod_enabled)`.
-  - Increased backend mod toggle request timeout from `5000ms` to `15000ms` and exposed full error text via `statusEl.title`.
+### 修复
+- **提升右侧面板 Mod 开关稳定性**：增加 `ownsFixedPort` 守卫防止副 Sidecar 覆盖 `proxyToken`，为 `/__qxqy_mods/toggle` 补齐 `OPTIONS` 预检并支持直连回退。同时将后端开关请求超时从 `5000ms` 提高到 `15000ms`，并在状态栏提示完整错误信息。
 
 ## [1.4.6] - 2026-12-18
 
-### Added
-- **MCP Single-Frame Guard & Downstream Auto-Recovery (`lib/router/frame-guard.mjs`, `bin/mcp-workspace-router.mjs`)**:
-  - Added `guardMcpToolResult` and `serializeSafeRpcMessage` to prevent oversized responses (such as `qxqy_studio_get`) from exceeding MCP single-frame transport limits—automatically spilling full snapshots to `<workspace>/.qxqy-mcp-cache/` and returning a compact structural summary.
-  - Added `BackendProcess.isAlive()`, `evictBackend()`, `resetBackendForWorkspace()`, and automatic respawn/retry on recoverable downstream `beyond-simulator-mcp` crashes or timeouts.
-- **Sidecar Live Session Tracking, Client Error Capture & SSE Bus (`sidecars/web/main.mjs`)**:
-  - Upgraded `SESSION_SHIM_JS` to auto-register active editor/play `sessionId`s, capture `window.onerror` / `unhandledrejection` / `console.error`, and auto-reload on SSE commands.
-  - Added `/__qxqy_live/status`, `/__qxqy_live/events` (SSE), `/__qxqy_live/register_session`, `/__qxqy_live/client_log`, `/__qxqy_live/client_logs`, `/__qxqy_live/command`, and `/__qxqy_live/editor_api`.
-- **Unified Left-to-Right Live Control (`qxqy_live_control`, `lib/router/live-control.mjs`, `lib/gil-workbench/studio-app-html.mjs`)**:
-  - Added the `qxqy_live_control` MCP tool giving the AI full real-time control over the right-hand simulator: `editor_get` (with `section` / `scriptName` / `controlId` slicing), `editor_patch` (auto-filling `expectedRevision` + SSE UI refresh), `editor_save`, `editor_load`, `play_get`, `play_control`, `client_logs`, `ui_navigate`, `mod_list` / `mod_toggle`, `instance_*`, `gil_workbench`, and `reconnect_backend`.
-  - Connected `studio-app-html.mjs` to `/__qxqy_live/events` for live `switch_view`, `reload_editor`, `reload_workbench`, `mod_changed`, `instance_changed`, and `toast` updates.
+### 新增
+- **MCP 单帧保护与下游自动恢复**：超大的工具响应会自动落盘到 `<workspace>/.qxqy-mcp-cache/` 并返回精简摘要，避免撑爆单帧传输上限。下游 `beyond-simulator-mcp` 崩溃或超时时，路由器会自动重启进程并重试。
+- **Sidecar 实时会话追踪与 SSE 总线**：升级 `SESSION_SHIM_JS` 自动注册活动会话并采集前端报错。新增 `/__qxqy_live/*` 系列接口和 SSE 事件通道，支撑左右面板实时联动。
+- **统一实时控制工具 `qxqy_live_control`**：支持 AI 直接读取或修改右侧正在运行的模拟器会话，覆盖编辑器分片读写、试玩操控、日志抓取、页面跳转、Mod 开关、实例管理与重连。
 
-### Changed
-- **Rules & Tests (`rules/AGENTS.md`, `tests/smoke.test.mjs`)**:
-  - Documented `qxqy_live_control` and `.qxqy-mcp-cache/` frame-guard behavior in `rules/AGENTS.md`, and added smoke tests 11 & 12 in `tests/smoke.test.mjs`.
+### 调整
+- **规则与冒烟测试**：在 `rules/AGENTS.md` 中补充 `qxqy_live_control` 与缓存保护说明，并新增对应冒烟测试。
 
 ## [1.4.5] - 2026-12-17
 
-### Added
-- **Built-in `nonmask-primitive-radial90` Mod (`mods/nonmask-primitive-radial90.mod.mjs` v1.0.0)**:
-  - Skips `Radial90` fill clipping in `play-renderer.js` `Qw()` for non-mask `StaticReference` built-in shapes (`100001..100200`), fixing missing forehead bangs and star/diamond hairpins while keeping the rule independently toggleable in the toolbar **Mod** dropdown.
+### 新增
+- **内置 `nonmask-primitive-radial90` Mod**：对非遮罩内置基础图形跳过 `Radial90` 填充裁剪，修复局部装饰缺失问题。该规则可在工具栏 Mod 下拉菜单中独立开关。
 
-### Changed
-- **Documentation & Tests (`README.md`, `tests/smoke.test.mjs`)**:
-  - Documented `nonmask-primitive-radial90` in `README.md` and added smoke test coverage for it in `tests/smoke.test.mjs`.
+### 调整
+- **文档与测试**：在 `README.md` 中补充该 Mod 说明，并增加冒烟测试覆盖。
 
 ## [1.4.4] - 2026-12-17
 
-### Added
-- **Non-Intrusive Simulator Mod System (`mods/`, `sidecars/web/main.mjs`)**:
-  - Added the runtime Mod loader (`mods/index.mjs`) and authoring guide (`mods/MODDING.md`) supporting `asset` hot-patches and `client-script` same-origin injections without modifying upstream `node_modules` files.
-  - Added `GET /__qxqy_mods` status inspection, `POST /__qxqy_mods/toggle` runtime enable/disable (with `X-QXQY-Token` protection), `mods-state.json` persistence, and `needsAssetTransform` cache-busting so toggling mods off never serves stale `304` cached assets.
-  - Added `list_mods` and `set_mod_enabled` actions to `app_gil_workbench` (`lib/router/tool-definitions.mjs`, `lib/router/app-handlers.mjs`).
-- **Toolbar Mod Dropdown (`lib/gil-workbench/studio-app-html.mjs`)**:
-  - Added a **Mod** button with an enabled-count badge to the left of the **实例** button, opening a dropdown list where each mod can be toggled via checkbox and immediately refreshes the simulator view.
-- **Built-in `mask-enable-fill` Mod (`mods/mask-enable-fill.mod.mjs` v1.1.0)**:
-  - Restores `fillType` / `fillAmount` / `fillRadial*` metadata on `tw()` synthetic mask nodes from the flat node list and applies `Rv()` fill clipping across `Jv` / `Zv` / `Qv` / `ew` / `jf` / `Xf` in `play-renderer.js`.
+### 新增
+- **非侵入式模拟器 Mod 系统**：支持在不修改上游 `node_modules` 的前提下热补丁资源和注入同源脚本，并提供状态查询、开关接口与持久化状态文件。工具栏新增带启用计数徽标的 Mod 下拉开关，切换后自动刷新视图。
+- **内置 `mask-enable-fill` Mod**：在渲染期恢复合成遮罩节点的填充元数据并补齐填充裁剪逻辑。
 
-### Changed
-- **Documentation & Installers (`README.md`, `scripts/install.ps1`, `scripts/install.sh`)**:
-  - Documented the non-intrusive Mod mechanism in `README.md`.
-  - Included `mods/` in `install.ps1` and `install.sh`, and made `install.ps1` fall back to in-place file overwrite when `sidecars` is locked by a running process.
+### 调整
+- **文档与安装脚本**：在 `README.md` 中说明 Mod 机制，并将 `mods/` 纳入 `install.ps1` 与 `install.sh` 部署流程；安装脚本在目录被占用时自动回退为原地覆盖。
 
 ## [1.4.3] - 2026-12-17
 
-### Fixed
-- **Sidecar Proxy POST Abort Regression (`sidecars/web/main.mjs`)**:
-  - Switched the upstream abort listener from `req.once('close', ...)` to `res.once('close', ...)` so completed `POST` request bodies (e.g., `/editor/api/play`) no longer prematurely destroy pending upstream requests with `502 socket hang up`.
+### 修复
+- **修复 Sidecar 代理提前中断 `POST` 请求**：将上游中断监听从 `req.once('close')` 改为 `res.once('close')`，解决请求体读完后误杀待响应请求导致 `502 socket hang up` 的问题。
 
 ## [1.4.2] - 2026-12-17
 
-### Fixed
-- **Save-Level Lua Readonly Audit (`lib/gil-parser/lua-readonly-audit.mjs`)**:
-  - Fixed `auditGilLuaReferences` reading `save.scripts` instead of `save.assets.scripts` when auditing `.save.json` archives, ensuring `serverGet`/`serverSend` typo checks scan inline simulator scripts properly.
-- **UI Inject Diff Preview Contract (`lib/gil-parser/gia-diff.mjs`)**:
-  - Fixed `computeGilUiInjectDiff` reading non-existent `guidRemapLedger.entries` and stale `kindName`/`scriptIds` widget properties; now maps `controlChanges` + `scriptChanges` and `primaryKind` / `mountedScriptIds` accurately.
-- **Studio Context Attachment & UI Controls (`lib/gil-workbench/studio-app-html.mjs`)**:
-  - Fixed `btnAttachCtx` reading `wbState.workspace` instead of `wbState.activeWorkspace`, restoring instance workspace paths in attached chat context capsules.
-  - Synced `btnDeleteSave.disabled` with whether the selected save resides under `gil-extracted/`, used `copyText()` fallback in `sendPromptToChat`, and aligned app version metadata.
-- **Hook Engine Gate A Hardening (`scripts/qxqy-hook-engine.mjs`)**:
-  - Normalized `read_file` path argument aliases (`Path`/`path`/`filePath`/`TargetFile`/`AbsolutePath`) with `path.resolve()` prefix validation to block `..` traversal bypasses, guarded stdin JSON parsing, and cleaned up temporary files on atomic write fallback.
-- **Protobuf Varint Safety (`lib/gil-parser/protobuf.mjs`)**:
-  - Added upper-bound validation for protobuf field numbers and preserved `BigInt` for packed varints exceeding `Number.MAX_SAFE_INTEGER`.
+### 修复
+- **存档级 Lua 静态对账修复**：修复 `auditGilLuaReferences` 未读取 `save.assets.scripts` 的问题，确保 `serverGet`/`serverSend` 检查能正常扫描内联脚本。
+- **UI 置入 Diff 统计对齐**：修复 Diff 计算读取旧字段的问题，现可准确输出 GUID 重映射、控件类型与挂载脚本变化。
+- **工作台上下文与按钮状态修复**：修复“附带对话”丢失工作区路径的问题，同步“删此提取”按钮禁用状态，并统一使用带降级的剪贴板复制函数。
+- **门禁 Gate A 安全加固**：规范化 `read_file` 路径参数并校验前缀以防路径穿越，增加 stdin 解析兜底与临时文件清理。
+- **Protobuf 解析边界校验**：增加字段号上限校验，并对超出安全整数范围的变长整数保留 `BigInt`。
 
-### Security & Performance
-- **Workbench State Caching & Atomic Persistence (`lib/gil-workbench/state.mjs`, `lib/router/app-handlers.mjs`)**:
-  - Added `(path, mtimeMs, size)` LRU cache (max 32 entries) to `summarizeGilFile`, removed redundant duplicate `buildGilWorkbenchState` calls in `app_gil_workbench_state`, and upgraded `writeWorkbenchStore` to atomic temp-file rename with cleanup.
-- **Sidecar Proxy Hardening & Idle Reclamation (`sidecars/web/main.mjs`, `lib/router/app-handlers.mjs`)**:
-  - Added per-process `X-QXQY-Token` CSRF protection for `/__qxqy_proxy_reset_instance` and `/__qxqy_proxy_save_download`, restricted `reset_instance` workspaces to registered instances, validated download filenames against `.`/`..`, added 30-minute idle web backend reclamation, and destroyed upstream requests on client disconnect.
-- **MCP Router Reliability (`bin/mcp-workspace-router.mjs`)**:
-  - Added configurable RPC timeout (`QXQY_RPC_TIMEOUT_MS`, default 60s), cleared rejected `readyPromise` on initialization failure, and deduplicated handle route resolution.
-- **Installer Parity (`scripts/install.ps1`, `lib/runtime-lock.mjs`)**:
-  - Aligned `install.ps1` to clean `bin` and `sidecars` directories before copying (matching `install.sh`), and updated CLI example version comments in `runtime-lock.mjs`.
+### 优化
+- **工作台缓存与原子落盘**：为 `.gil` 摘要增加 LRU 缓存、消除重复状态构建，并将状态文件改为原子写入。
+- **Sidecar 安全与空闲回收**：管理接口接入 `X-QXQY-Token` 防 CSRF 校验与工作区白名单，新增 30 分钟空闲后端回收与断连清理。
+- **MCP 路由与安装脚本可靠性**：增加可配置 RPC 超时与初始化失败恢复，并对齐 `install.ps1` 与 `install.sh` 的目录清理行为。
 
 ## [1.4.1] - 2026-12-16
 
-### Added
-- **Extracted Save Cleanup (`lib/router/app-handlers.mjs`, `lib/router/tool-definitions.mjs`, `lib/gil-workbench/studio-app-html.mjs`)**:
-  - Added `cleanup_extracted` action (`app_gil_workbench`) and `删此提取` / `清理旧提取` buttons next to the active save selector to safely remove accumulated `gil-extracted/` temporary directories while preserving the currently selected save and all manually saved `.save.json` files outside `gil-extracted/`.
+### 新增
+- **已提取存档清理**：新增 `cleanup_extracted` 动作以及“删此提取”“清理旧提取”按钮，可在保留当前选中存档与外部手动存档的前提下清理临时目录。
 
-### Changed
-- **Studio Top Toolbar Declutter (`lib/gil-workbench/studio-app-html.mjs`)**:
-  - Removed the redundant brand title from the top bar, moved instance management controls into a collapsible `#inst-panel` drawer (keeping `初始化实例` on the top bar), grouped view-mode toggles into a segmented control, bounded `.gil` badge width with full-name hover tooltips, and expanded `#status-msg` to fill the space adjacent to `实时预览`.
+### 调整
+- **精简工作台顶部工具栏**：移除冗余标题，将实例管理收纳进可折叠抽屉，并优化视图切换按钮组与状态消息区布局。
 
-### Fixed
-- **Upstream Export Disk Persistence (`sidecars/web/main.mjs`)**:
-  - Fixed `导出落盘失败: Failed to fetch` in `DOWNLOAD_SHIM_JS` by intercepting `URL.createObjectURL` and delaying `URL.revokeObjectURL` to read directly from the cached `Blob` (and decoding `data:` URLs inline) instead of relying on an async `fetch(blob:...)` race.
+### 修复
+- **修复沙箱导出落盘失败**：在 `DOWNLOAD_SHIM_JS` 中拦截 `URL.createObjectURL` 并延迟回收，直接从缓存 `Blob` 读取数据，解决 `Failed to fetch` 问题。
 
 ## [1.4.0] - 2026-12-16
 
-### Added
-- **Upstream 1.0.x `serverLogic` Full Conversion (`lib/gil-parser/save-bridge.mjs`, `readonly-context.mjs`)**:
-  - Upgraded `buildServerLogicFromGilContext` from v0.7.2 rules-only output to full upstream `beyond-simulator` 1.0.x schema: emits formal `serverLogic.variables` (`version: 1`, `defs`, `saveStructs`, `saveTemplates`, `activeTemplateIndex`, `saveSlot`), `serverLogic.signalSchemas` (18 supported `SIGNAL_TYPES` with numeric param-name sanitization), and `serverLogic.playerCount` (1–16 inferred from `.gil` `f11` `LevelSettings`, Lua `Player1..16`/`Avatar1..16` references, or explicit override).
-  - Expanded supported variable types to all 23 upstream 1.0.x types (adding `Faction`, `FactionList`, `StructList`), with strict Int32 clamping, 1000-byte UTF-8 string truncation, list-length bounds, and `Dict` key/value type declarations.
-  - Added reserved player variable protection (`1_chip_1`–`10_chip_1` and `2_mirror_1`) so extracted saves never violate upstream `assertCustomPlayerName`, automatically scaffolding minimal `saveStructs`/`saveTemplates` or `mirrorCenter` when detected.
-  - Added `entityType: 'PlayerSelf'` and named `fromSignalParam` alignment to generated signal listener stubs to satisfy upstream `checkPlayerScope` validation.
-- **Enhanced `.gil` Read-Only Context Parsing (`lib/gil-parser/readonly-context.mjs`, `index.mjs`)**:
-  - Added `parseGilLevelSettings(f11Bytes)` to extract stage max player count (`1..16`) and faction counts from top-level `f11`.
-  - Extended `decodeCustomVarDefaultPreview` to decode `Vector3`, list defaults (`IntList`, `FloatList`, `StringList`, `BoolList`, `Vector3List`, `GuidList`, `FactionList`, etc.), and `Dict` key/value types.
-- **CLI & MCP Tool Options (`lib/gil-parser/cli.mjs`, `lib/router/tool-definitions.mjs`, `bin/mcp-workspace-router.mjs`, `lib/router/app-handlers.mjs`)**:
-  - Added `--player-count <1-16>` and `--no-server-logic` flags to `gil-parse extract-ui` and `playerCount` option to `qxqy_gil_extract_ui` / `app_gil_workbench`.
+### 新增
+- **上游 1.0.x `serverLogic` 全量转换**：将 `.gil` 自定义变量和信号正式映射为 `serverLogic.variables.defs` 与 `signalSchemas`，支持全部 23 种变量类型与 1–16 人配置推断。新增玩家保留变量名保护和脚手架生成，并补齐信号监听器玩家作用域校验字段。
+- **`.gil` 只读上下文深度解析**：新增顶层 `f11` 关卡人数与阵营计数解析，并增强默认值解码以支持 `Vector3`、各类列表与 `Dict` 类型。
+- **CLI 与 MCP 人数参数**：为 `extract-ui` 命令及相关工具新增 `playerCount` 和 `--no-server-logic` 选项。
 
-### Fixed
-- **Upstream 1.0.x UI Widget Fidelity (`lib/gil-parser/save-bridge.mjs`)**:
-  - Decoded native 7-byte `WrapperGuid` (`f501`) on `reference` widgets into editable `referencedPrefabId` (GUID string) and `giaRaw.templateRefSlot` without setting opaque `templateRefSlotBase64`, enabling direct editing and Lua `ref.referencedPrefabIndex` out of the box.
-  - Aligned `animation` (`animationId` string + `layer` `'AboveAllControls' | 'BelowAllControls'`) and `fullscreen` (`animationId`) with upstream 1.0.x `studio/gia/codec.js`.
-  - Fixed `decodeRectTransform` so present protobuf `scale` / `pivot` submessages with zero-omitted components decode to `0` instead of falling back to `1` or `0.5`.
+### 修复
+- **UI 控件还原对齐上游 1.0.x**：将模板引用解码为可编辑的 `referencedPrefabId`，对齐界面与全屏动效字段，并修复 `RectTransform` 中 `scale`/`pivot` 零分量被误回退的问题。
 
 ## [1.3.2] - 2026-12-16
 
-### Added
-- **New Sparse Blank `.gil` Format Support (`lib/gil-parser/gil.mjs`, `gia-bridge.mjs`, `cli.mjs`, `index.mjs`)**:
-  - Recognized `f34` (`ArchiveFormatFlag`) and exposed `schemaVersion`, `archiveFormatFlag`, and `isSparseArchive` in `parseGil` / `buildSimulatorBridgeManifest` / `cli.mjs inspect`.
-  - Added `buildDefaultBuiltinLayoutWidget` (byte-identical to real `.gil` `1073741825`「默认布局」) so `injectGiaIntoGil` automatically synthesizes a standard default HUD layout root when injecting server UI containers into newly exported blank sparse `.gil` archives that omit `f9` / `f50`.
+### 新增
+- **支持新版稀疏空白 `.gil`**：识别 `f34` 存档格式标记，并在向缺少默认布局的稀疏空白存档注入 UI 时自动补齐标准默认布局根节点。
 
-### Changed
-- **Upstream Runtime Upgrade (`RUNTIME_LOCK.json`, `scripts/qxqy-hook-engine.mjs`)**:
-  - Upgraded pinned upstream simulator packages to `beyond-simulator-mcp@1.0.1` and `beyond-simulator-web@1.0.2` (`compatibleRange: >=1.0.0 <2.0.0`).
-  - Added newly introduced `1.0.1` tools (`qxqy_studio_import`, `qxqy_server_logic_*`) to Gate B in `qxqy-hook-engine.mjs`.
+### 调整
+- **升级上游运行时至 `1.0.x`**：固定依赖为 `beyond-simulator-mcp@1.0.1` 与 `beyond-simulator-web@1.0.2`，并将新工具纳入门禁 Gate B。
 
-### Fixed
-- **Reset Instance Clears Write-Back & Export Panel (`lib/gil-workbench/studio-app-html.mjs`)**:
-  - Fixed `applyInstanceSwitchState(..., true)` so clicking **初始化实例** now fully resets the right-hand **回写与导出（模拟器 → .gil）** panel (`saveSelect`, `provenanceBox`, `intentPill`, `guidWarningBox`, `injectOutName`, `injectCalMode`, `chkForceGuid`, `injectDiffPreview`, `injectResult`, `extractResult`, and export button states) back to a clean blank state.
+### 修复
+- **初始化实例清空右侧面板**：修复点击“初始化实例”后右侧回写与导出面板残留旧状态的问题，切换后完整恢复空白状态。
 
 ## [1.3.1] - 2026-12-16
 
-### Changed
-- **Native Antigravity `aux_pane` Integration (`lib/gil-workbench/studio-app-html.mjs`, `lib/router/app-handlers.mjs`, `lib/router/tool-definitions.mjs`)**:
-  - Removed the custom in-panel AI chat sidebar (which could not access local `ConversationService` credentials inside MCP server processes).
-  - Replaced it with native top-toolbar controls: **🔄 同步编辑器** (`reload_editor`, hot-reloads the latest on-disk `.save.json` after AI edits) and **📎 附带存档到对话** (attaches current workspace, `.save.json`, and target `.gil` via official `ui/update-model-context` in `aux_pane` split mode, or displays clear split-pane guidance in `global` full-page mode).
-- **Upstream Skill Sync (`skills/UPSTREAM_LOCK.json`)**:
-  - Synced upstream GPL-3.0 skills (`simSha: d2f0f4612f`, `imgSha: 4989b9a184`).
+### 调整
+- **改为原生 `aux_pane` 分屏联动**：移除面板内自建 AI 对话侧栏，改为顶部“同步编辑器”和“附带存档到对话”按钮，通过官方上下文接口在分屏模式下挂载当前存档路径。
+- **同步上游技能基线**：更新上游 GPL-3.0 技能锁至最新提交。
 
-### Added
-- **Automated GitHub Release Workflow (`.github/workflows/release.yml`)**:
-  - Added a tag-triggered (`v*`) GitHub Actions workflow that extracts release notes from `CHANGELOG.md` and automatically creates/updates the corresponding GitHub Release.
+### 新增
+- **GitHub Release 自动发布工作流**：新增标签触发的 Actions 流程，推送 `v*` 标签后自动提取说明并创建或更新 Release。
 
 ## [1.3.0] - 2026-12-15
 
-### Added
-- **In-Panel AI Realtime Chat Sidebar (`lib/gil-workbench/studio-app-html.mjs`, `lib/router/app-handlers.mjs`, `lib/router/tool-definitions.mjs`)**:
-  - Added a top-toolbar **💬 AI 对话** button that toggles a docked right-hand AI chat sidebar alongside the simulator iframe.
-  - Integrated Antigravity `ConversationService` (`ai_chat_status`, `ai_chat_send`, `ai_chat_reload_editor`) with automatic editor context attachment (active workspace, current `.save.json`, target `.gil`), model tier selection (`flash` / `pro`), quick action prompts, live tool-call progress badges, and automatic editor archive hot-reload as soon as the AI finishes a turn.
-- **Force Mouse Interaction on `.gil` Extraction (`lib/gil-parser/save-bridge.mjs`, `lib/gil-workbench/studio-app-html.mjs`, `lib/router/app-handlers.mjs`, `bin/mcp-workspace-router.mjs`)**:
-  - Added `forceShowCursor` (default `true`) setting `showCursor = true` on all extracted `container` nodes (including merged multi-server containers) so stages that rely on server node graphs to enable cursors remain mouse-interactive in the simulator.
+### 新增
+- **面板内 AI 对话侧栏**：曾短暂提供内置侧栏用于直连对话与热重载编辑器（已于 `v1.3.1` 替换为原生 `aux_pane` 联动）。
+- **默认强制开启鼠标交互**：提取 UI 时默认将所有容器节点的 `showCursor` 设为 `true`，确保依赖服务端开光标的存档在模拟器中仍可鼠标点击。
 
-### Fixed
-- **Cold-Start `ECONNREFUSED` on First Open (`sidecars/web/main.mjs`)**:
-  - Fixed a startup race condition where concurrent first-open requests received the backend port before `/health` became ready, added free-port probing via `net.createServer`, and added automatic backend recovery + single-retry on `ECONNREFUSED` (plus a friendly auto-refresh fallback page).
-- **`.gil` Playtest Compatibility Crashes (`lib/gil-parser/save-bridge.mjs`)**:
-  - Normalized `GUID` / `GUIDList` custom variable types to upstream `Guid` / `GuidList` and filtered unsupported server variable types (e.g. `Faction`, `FactionList`, `StructList`) to fix `unsupported custom variable type: GUID`.
-  - Upgraded `applySimulatorLuaCompatShim` to a lexer-aware statement-level shim handling inline `if ... then ... end` and semicolon-separated `.imageType = ...` assignments without swallowing trailing statements (`OnStart: cannot set imageType, no such field`).
-  - Converted numeric `.horizontalAlignment = 0|1|2` and `.verticalAlignment = 0|1|2` assignments to `Enum.TextHorizontalAlignment.*` / `Enum.TextVerticalAlignment.*` with lossless write-back markers to fix `undefined at $.scene.changed[0].horizontalAlignment`.
+### 修复
+- **修复首次打开报 `ECONNREFUSED`**：增加并发启动去重与空闲端口探测，并在连接被拒时自动重拉后端并重试一次。
+- **修复真实 `.gil` 试玩崩溃**：规范化 `GUID` 变量类型并过滤不支持的类型，升级 Lua 兼容垫片处理 `.imageType` 与对齐方式枚举转换，回写时保持无损还原。
 
 ## [1.2.0] - 2026-12-15
 
-### Added
-- **One-Click Play-Ready `.gil → Simulator` Full Extraction (`lib/gil-parser/save-bridge.mjs`, `gia-bridge.mjs`, `studio-app-html.mjs`, `app-handlers.mjs`)**:
-  - Added recursive Lua `require(...)` dependency closure (`extractLuaRequireTargets` / `resolveScriptRequireClosure`) so transitive helper modules are automatically included alongside mounted scripts.
-  - Aligned `.save.json` script paths directly with upstream `default_import_file/` aliases (defaulting `luaPathPrefix` to `''`), merged multiple selected server containers into `assets.server.root`, and preserved multi-mount script bindings.
-  - Added automatic `serverLogic` generation (`buildServerLogicFromGilContext`) mapping `.gil` server custom variables (`f4`/`f5`), signals (`f10`), and Lua `GetGlobalCustomVariableValue` / `SendSignal` calls into upstream v0.7.2 `entityCreated` and `signal` rules.
-  - Added reversible simulator compatibility shim (`applySimulatorLuaCompatShim` / `stripSimulatorLuaCompatShim`) wrapping standalone `.imageType = ...` assignments with `pcall` inside `.save.json` copies for built-in primitive image IDs (`100001..100006`) and stripping the marker losslessly on `.gil` write-back.
-  - Upgraded the workbench Extract card to select all UI units and check all `f50` scripts + `serverLogic` by default, display script/variable/signal previews, and provide a **▶ 一键提取并试玩** button (plus a top-toolbar **▶ 试玩** shortcut to `/editor/play`).
-- **Folder-Centric `.gil` Workbench & Per-Directory Action History (`lib/gil-workbench/state.mjs`, `studio-app-html.mjs`)**:
-  - Upgraded the workbench top bar from single-file selection to `.gil` folder directory selection (`rememberTargetDir`, also auto-resolving parent directory if a single `.gil` file or quoted path is pasted), with `.gil` file dropdown selection moved directly into the Extract card.
-  - Added persistent per-directory `.gil` history (`directoryHistory` in `gil-workbench.json`) tracking `import`, `process` (UI extraction, readonly context export, staging), and `export` actions per file, rendered in a collapsible full-width history panel with action-type filters, current-directory toggle, and one-click directory/`.gil` switching.
-- **Two-Stage Staged `.gil` Write-back & Export + Copy Original Filename (`lib/router/app-handlers.mjs`, `studio-app-html.mjs`)**:
-  - Upgraded the write-back card (`回写与导出（模拟器 → .gil）`) to a safe two-step flow: **暂存并预览 Diff** (`stageTemp: true`) writes into an isolated temporary `.gil` under `${PLUGIN_DATA}/staged-gil/` without touching the original directory; **导出 .gil** (`export_staged`) writes the verified `.gil` (and remap ledger) to the original `.gil` directory, falling back to `<workspace>/gil-exported/` when no original directory exists.
-  - Added a **复制原名** button beside the export filename input with clipboard fallback for sandboxed iframes.
-- **Isolated Multi-Instance Simulator Switcher (`lib/gil-workbench/state.mjs`, `lib/router/app-handlers.mjs`, `sidecars/web/main.mjs`, `studio-app-html.mjs`)**:
-  - Added top-toolbar instance selector (`默认实例` + custom isolated instances via inline creation bar & remove action). Each instance runs its own isolated workspace, dedicated `beyond-simulator-web` process/port, and completely independent `.gil` workbench state.
-- **Disabled-Tool Troubleshooting Documentation (`README.md`, `studio-app-html.mjs`)**:
-  - Added a dedicated `README.md` troubleshooting section and in-panel RPC error guidance for Antigravity `permission_denied: tool "..." is disabled` errors.
+### 新增
+- **一键提取并试玩 `.gil` UI**：支持递归 `require` 依赖闭包、多容器合并、`serverLogic` 自动生成与可逆 Lua 兼容垫片，工作台默认勾选全部资源并提供一键试玩入口。
+- **文件夹级工作台与历史记录**：改为按 `.gil` 目录接入并持久化每个目录的导入、处理与导出历史，支持按操作类型筛选与一键切换。
+- **两步暂存回写与导出**：回写先写入隔离临时目录并预览 Diff，确认后再导出至原目录或工作区导出目录，并提供“复制原名”按钮。
+- **多实例完全隔离切换**：支持在顶部工具栏创建、切换和删除独立实例，各实例拥有隔离的工作区、后端进程和工作台状态。
+- **权限排查文档**：在 `README.md` 与面板错误提示中补充 Antigravity 工具被禁用时的排查指引。
 
-### Changed
-- **Workbench Layout & Wording (`lib/gil-workbench/studio-app-html.mjs`)**:
-  - Swapped the two main cards into a natural left-to-right flow: **可视化提取（.gil → 模拟器）** on the left and **回写与导出（模拟器 → .gil）** on the right.
-- **Unified Single MCP App Entrypoint (`lib/router/tool-definitions.mjs`, `lib/router/app-handlers.mjs`, `studio-app-html.mjs`)**:
-  - Consolidated all 8 fragmented `app_*` tools (`app_gil_workbench_state`, `app_gil_set_dir`, `app_gil_set_target`, `app_gil_extract_and_open`, `app_gil_inject_current`, `app_gil_export_staged`, `app_gil_export_readonly_context`, `app_read_guid_ledger`) plus instance management actions (`create_instance`, `switch_instance`, `delete_instance`) into a single `app_gil_workbench({ action, ... })` tool to prevent partial-button disablement in Antigravity tool toggles.
+### 调整
+- **工作台布局与统一入口**：调整为左提取、右回写的自然流程，并将原有 8 个分散的 `app_*` 工具及实例操作统一收口为 `app_gil_workbench`。
 
-### Fixed
-- **Windows CI Sidecar Process-Tree Cleanup (`tests/smoke.test.mjs`)**:
-  - Fixed `EBUSY: resource busy or locked` on `windows-latest` during Test 4 cleanup by terminating the entire sidecar process tree via `taskkill /PID <pid> /T /F` on Windows before removing temporary test directories.
-- **Embedded Play Cross-Origin Block (`sidecars/web/main.mjs`)**:
-  - Broadened CSP header rewriting to strip all `frame-ancestors` directives (including upstream `/editor/play`'s `frame-ancestors 'self'`) and `x-frame-options`, fixing `Blocked a frame with origin "http://127.0.0.1:4173" from accessing a cross-origin frame` (`qxqyEmbeddedPlay`) inside the Antigravity MCP App iframe.
-- **Sandboxed `.gia` Export Download (`sidecars/web/main.mjs`)**:
-  - Injected same-origin `/__qxqy_download_shim.js` into `/editor` HTML (compliant with `script-src 'self'`) to intercept `blob:`/`data:` `<a download>` clicks blocked by the MCP App iframe sandbox and persist exports directly to `<activeInstanceWorkspace>/exports/<filename>` via `POST /__qxqy_proxy_save_download` with an on-page toast notification.
+### 修复
+- **修复 Windows 测试进程清理**：测试结束前强制结束 Sidecar 进程树，解决临时目录删除时的 `EBUSY` 报错。
+- **修复嵌入式试玩跨域拦截与沙箱下载**：放宽响应头中所有 `frame-ancestors` 限制，并通过同源下载垫片将 `.gia` 导出直接落盘到实例目录。
 
 ## [1.1.1] - 2026-12-15
 
-### Added
-- **Upstream Runtime Version Lock & Compatibility Check (`RUNTIME_LOCK.json`, `lib/runtime-lock.mjs`)**:
-  - Pinned verified upstream simulator runtimes (`beyond-simulator-mcp@0.7.2`, `beyond-simulator-web@0.7.2`, compatible range `>=0.7.0 <0.8.0`).
-  - Updated `scripts/install.ps1` and `scripts/install.sh` to install pinned runtime versions from `RUNTIME_LOCK.json` and verify compatibility automatically.
-  - Integrated `runtimeCompatibility` reporting and mismatch warnings into `qxqy_workspace_status`.
-- **Real 7.2.0 `.gil` Lossless Regression Suite (`tests/real-gil-regression.test.mjs`, `npm run test:real-gil`)**:
-  - Added external-corpus regression harness (`QXQY_REAL_GIL_DIR`) verifying `parseGil`, byte-identical no-op `patchGil` repacking, `extractGilReadonlyContext`, `catalogGilUiUnits`, and full `extractGilUiBundle` → `injectGiaIntoGil(mode=replace)` roundtrips across real 7.2.0 `.gil` archives (verified on 16 real archives / 69.22 MB).
-- **Static Lua `serverGet` / `serverSend` Reconciliation (`lib/gil-parser/lua-readonly-audit.mjs`)**:
-  - Added comment-aware static auditor checking `serverGet`, `serverSend`, `game.Get*CustomVariable`, and `game.Send*Signal` literals against `.gil` read-only custom variable & signal tables with Levenshtein typo suggestions.
-  - Exposed via `npm run gil-parse -- audit-lua` and `qxqy_gil_readonly_context(auditLua: true)`.
-- **Workbench UI Tree Diff Preview (`lib/gil-parser/gia-diff.mjs`, `lib/gil-workbench/studio-app-html.mjs`)**:
-  - Added `computeGilUiInjectDiff()` computing before/after added, modified, and removed UI widgets, script updates, and GUID remaps.
-  - Upgraded the right-hand `.gil` workbench injection flow to preview the full UI tree diff in `dryRun` mode and require explicit confirmation before writing the new `.gil` file to disk.
-- **GitHub Actions CI & Local Dev Log (`.github/workflows/ci.yml`, `docs/dev-log.md`)**:
-  - Added cross-platform CI matrix covering `windows-latest` and `ubuntu-latest` on Node.js 22.
-  - Established `docs/dev-log.md` to track cross-session engineering decisions and verification baselines.
+### 新增
+- **上游运行时版本锁定**：新增 `RUNTIME_LOCK.json` 与兼容性检查，安装脚本和状态工具会自动校验上游版本。
+- **真实 7.2.0 `.gil` 回归测试集**：新增外部语料回归脚本，验证解析、无损重打包与提取回写全链路。
+- **静态 Lua 服务端引用对账**：支持检查 `serverGet`/`serverSend` 等字面量与 `.gil` 变量/信号表是否匹配，并给出拼写建议。
+- **UI 置入 Diff 预览与 CI 矩阵**：回写前支持预览增删改与 GUID 重映射详情，同时新增 Windows/Ubuntu 双平台 CI 与本地开发日志。
 
-### Fixed
-- **Gate D Recursive Archive Detection (`scripts/qxqy-hook-engine.mjs`, `bin/mcp-workspace-router.mjs`)**:
-  - Upgraded `detectProjectState()` and `scanPendingGuidLedger()` to recursively scan nested subdirectories (including `gil-extracted/<name>/*.save.json`) and explicit `savePath`/`sourcePath` arguments so unacknowledged `controlGuidChanges` cannot slip past Gate D.
-- **Blind Playtest Lock Lifecycle (`scripts/qxqy-hook-engine.mjs`)**:
-  - Added configurable TTL (`QXQY_BLIND_TTL_MS`, default 30 min) with automatic expired-entry pruning, automatic release on `Stop`, explicit `[QXQY_BLIND_PLAYTEST_UNLOCK]` tag & `--clear-blind` CLI cleanup, and automatic removal of empty `blind_sessions.json`.
-- **Hook Overhead Reduction (`scripts/qxqy-hook-engine.mjs`)**:
-  - Eliminated redundant `workspaces.json` writes during `PreToolUse` and added an O(1) fast-path for non-MCP local tools (`read_file`, `edit_file`, `write_file`, `run_command`) when no active blind-playtest lock file exists.
+### 修复
+- **Gate D 递归扫描与盲测锁清理**：递归检测子目录中未确认的 `controlGuidChanges`，为盲测锁增加 TTL 自动过期与手动清理。
+- **降低 Hook 性能开销**：去除 `PreToolUse` 中的冗余写盘，并为非 MCP 本地工具增加快速放行路径。
 
-### Changed
-- **Modular Refactoring (100% Backwards-Compatible Exports)**:
-  - Split `bin/mcp-workspace-router.mjs` into `lib/router/tool-definitions.mjs` and `lib/router/app-handlers.mjs`.
-  - Split `lib/gil-parser/patch.mjs` into `lib/gil-parser/patch-verify.mjs` and `lib/gil-parser/patch-loaders.mjs`.
-  - Split `lib/gil-parser/gia-bridge.mjs` verification and diff concerns into `lib/gil-parser/gia-verify.mjs` and `lib/gil-parser/gia-diff.mjs`.
+### 调整
+- **模块化拆分重构**：在保持导出兼容的前提下，将路由、补丁器与 `.gia` 桥接中的大文件拆分为职责清晰的小模块。
 
 ## [1.1.0] - 2026-12-15
 
-### Added
-- **Cross-Template & Grid-Item Dependency Closure (`lib/gil-parser/ui-catalog.mjs`, `gia-bridge.mjs`, `save-bridge.mjs`)**:
-  - `resolveUnitDependencyClosure()` & `extractGuidsFromRawBytes()`: Automatically detects and recursively bundles referenced sub-templates from both Template Reference widgets (`kindCode=89`, `f77`/`f76`) and Grid View item templates (`kindCode=92`, `f80`/`f79`) with cycle protection.
-  - Cross-`.gil` injection automatically remaps nested `f77`/`f76`/`f80`/`f79` and `infoRelatedGuids` targets on GUID collision, and `verifyInjectedGil()` validates against dangling template references.
-  - `convertGiaToSimulatorSave()` automatically resolves `referencedPrefabId` and `itemPrefabId` to Authoring node IDs.
-- **Post-Remap Lua Semantic Calibration (`lib/gil-parser/lua-guid-calibrator.mjs`)**:
-  - `buildGuidRemapLedger()`: Generates structured `qxqy-gil-guid-remap-ledger` records (matching `controlGuidChanges` semantics) and optionally writes `<stem>.guid-remap-ledger.json` when GUID collisions occur.
-  - `calibrateLuaSourceGuids()` / `calibrateLuaScriptList()`: Lexer-aware Lua calibrator that skips comments, string literals, and runtime instance ID contexts while safely updating template index constants and client UI API arguments (`--auto-calibrate-lua safe|all|none`), plus `formatGuidCalibrationPrompt()` alerts for any uncalibrated bare literals.
-- **MCP App Visual `.gil` Bidirectional Workbench (`lib/gil-workbench/state.mjs`, `studio-app-html.mjs`, `bin/mcp-workspace-router.mjs`)**:
-  - Added a collapsible `.gil 工作台` drawer inside the right-hand `open_qxqy_studio` MCP App panel with workspace/external `.gil` discovery & recent history persistence, live save provenance tracking (new project vs extracted `.gil`/unit), automatic in-place replace vs cross-stage add intent detection, one-click unit extraction & editor open (`app_gil_extract_and_open`), and one-click lossless injection (`app_gil_inject_current`) with pending `controlGuidChanges` guard.
-- **Read-Only `.gil` Server Context Reconciliation (`lib/gil-parser/readonly-context.mjs`)**:
-  - `extractGilReadonlyContext()` & `formatReadonlyContextLuaTemplate()`: Read-only extraction of server custom variables (`f4`/`f5`), server signals (`f10`), localization keys (`f35`), global audio (`f23`), and global timers (`f12`), exposed via `qxqy_gil_readonly_context` MCP tool, `npm run gil-parse -- readonly-context`, and the workbench `导出只读对账` action.
-- **Bidirectional `.gil` ↔ Client UI Bridge (`lib/gil-parser/ui-catalog.mjs`, `gia-bridge.mjs`, `save-bridge.mjs`)**:
-  - `catalogGilUiUnits()` / `npm run gil-parse -- catalog-ui`: Classifies `.gil` `f9` client UI into extractable functional units (server `客户端控件容器` `kindCode=82` + client root subtrees and independent client templates) while protecting built-in HUD layouts.
-  - `buildGiaFromGilUnits()` & `extractGilUiBundle()` / `npm run gil-parse -- extract-ui`: Extracts selected (or all) functional UI units from `.gil` into official standard `.gia`, ready-to-open `qxqy-simulator-save` v4 `.save.json`, `gil-ui-bridge.json` provenance + raw-bytes snapshot manifest, and `lua/` sources together by default.
-  - `injectGiaIntoGil()` & `injectGiaFileIntoGil()` / `npm run gil-parse -- inject-ui`: Losslessly injects single-function client UI (`mode=add`) or performs bridge-backed in-place replacement (`mode=replace`) directly into `.gil` `f9`/`f50` with automatic GUID collision remapping, internal reference/mount rewriting, unknown `f505` component snapshot preservation, default non-overwrite new-file output, and full `verifyInjectedGil()` byte-level verification.
-- **Upstream-Safe MCP Router Tools (`bin/mcp-workspace-router.mjs`)**: Added independent-namespace tools `qxqy_gil_inspect_ui`, `qxqy_gil_extract_ui`, `qxqy_gil_inject_ui`, and `qxqy_gil_readonly_context` with Gate D pending-GUID protection in `scripts/qxqy-hook-engine.mjs`.
-- **Standalone Bridge Skill (`skills/qxqy-gil-bridge/SKILL.md`)**: Isolated from upstream-synced skill directories so `npm run sync-upstream` remains 100% conflict-free.
+### 新增
+- **跨模板与网格子项依赖闭包**：提取和跨存档注入时自动收集并重映射嵌套模板引用与网格项模板，并校验无悬空引用。
+- **Lua GUID 语义校准与映射账本**：生成结构化重映射账本，利用词法感知校准器安全更新模板索引与 API 参数，同时避开注释、字符串和运行时实例 ID。
+- **可视化 `.gil` 双向工作台**：在右侧面板内置 `.gil` 工作台抽屉，支持存档发现、溯源追踪、一键提取与无损回写。
+- **只读服务端上下文对账**：支持只读提取 `.gil` 自定义变量、信号、本地化键、全局音频和定时器供核对。
+- **双向 `.gil` 与客户端 UI 桥接**：完整打通按功能单元提取为 `.gia`/`.save.json`/`lua/` 以及无损新增或原位替换回写 `.gil` 的流程。
+- **独立命名空间工具与技能**：新增 `qxqy_gil_*` 工具与独立的 `qxqy-gil-bridge` 技能，避免与上游同步冲突。
 
 ## [1.0.0] - 2026-12-14
 
-### Added
-- **Antigravity 2.0 Native Plugin Bundle (`miliastra-simulator`)**: `plugin.json`, `mcp_config.json`, `hooks.json`, `assets/logo.svg`, and lightweight `rules/AGENTS.md`.
-- **Multi-Workspace Stdio MCP Router (`bin/mcp-workspace-router.mjs`)**: Dynamic per-workspace `beyond-simulator-mcp` pooling, relative path normalization, `ws-<hash>:project-<n>` handle affinity isolation, and `ui://miliastra-simulator/studio.html` MCP App with one-click GUID ledger push.
-- **Sidecar Loopback CSP Proxy (`sidecars/web/`)**: Dynamic per-workspace `beyond-simulator-web` supervision, Host/Origin same-origin alignment, and surgical stripping of `frame-ancestors 'none'` for Antigravity Aux Pane embedding.
-- **5 Configurable Lifecycle Hard Gates (`scripts/qxqy-hook-engine.mjs`)**: Real-time workspace state sync plus physical enforcement for blind playtest isolation, Steps 1–4 simulator lock, 2D/3D knowledge isolation, pending `controlGuidChanges` protection, and Step 6 Stop evidence check (configurable via `.qxqy-gates.json`).
-- **Orchestrator Pipeline (`skills/qxqy-game-studio/workflows/qxqy_studio_pipeline.py`)**: Native Antigravity `run_workflow` stages for PREFLIGHT + Gate 1A blind review, parallel Step 3/4 specs, and Step 6 physical-sandbox blind playtest + `blind-1.json` capture.
-- **Complete Research Archive (`docs/research/`)**: Preserved the full 5-volume Orchestrator analysis reports, 6 reference screenshots, and sanitized research automation scripts (`orchestrate_research.py` & `consolidate_ppt.py`) documenting how the project was researched and founded.
-- **Standalone `.gil`/`.gia` Parser & Lossless Patcher (`lib/gil-parser/`)**: Zero-dependency Node.js ESM binary container codec (`kind=2` `.gil` / `kind=3` `.gia`), lossless Protobuf wire codec & raw tree dumper, 7.2.0 `f9` UI hierarchy + `f74` script mount resolver, `f50` inline Lua extractor, surgical lossless `.gil` Lua/UI patcher (`patchGil`, `verifyPatchedGil`, `.save.json` bridge write-back), simulator bridge manifest builder, and CLI (`npm run gil-parse`).
-- **Cross-Platform Installers & E2E Smoke Tests**: `scripts/sync-upstream-skills.mjs`, `scripts/install.ps1`, `scripts/install.sh`, `tests/smoke.test.mjs`, and `tests/gil-parser.test.mjs`.
-- **GPL-3.0 Compliance**: Verbatim GNU GPL v3.0 `LICENSE`, `THIRD_PARTY_NOTICES.md`, SPDX headers, and `UPSTREAM_LOCK.json` commit provenance tracking.
+### 新增
+- **Antigravity 2.0 原生插件包**：包含插件清单、MCP 配置、生命周期 Hooks、图标与精简规则。
+- **多工作区 MCP 路由器与 Sidecar 代理**：实现按工作区池化路由、句柄隔离以及回环 CSP 代理，支持将模拟器嵌入 Antigravity 侧栏。
+- **可配置生命周期门禁与工作流**：实现 5 个硬门禁保护盲测隔离、步骤锁定、2D/3D 分流、GUID 确认与证据检查，并提供多阶段 `run_workflow` 流水线。
+- **研究归档与基础文档**：保留前期架构分析报告、参考截图与脱敏脚本。
+- **独立 `.gil`/`.gia` 解析与无损补丁器**：零依赖 Node.js 模块实现容器编解码、Protobuf 树解析、UI 层级与 Lua 脚本提取以及无损回写验证。
+- **安装脚本、测试与 GPL-3.0 合规**：提供跨平台安装脚本、上游技能同步脚本、冒烟测试，并附带完整许可证与第三方声明。
