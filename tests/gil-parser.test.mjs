@@ -2015,6 +2015,12 @@ test('16. Upstream 1.0.x conversion upgrades: variables.defs, signalSchemas, pla
   assert.equal(sl.variables.saveTemplates.length, 1);
   assert.equal(sl.variables.saveTemplates[0].index, 1);
   assert.ok(sl.mirrorCenter && sl.mirrorCenter.activeTemplateId === 0);
+  assert.deepEqual(
+    Object.keys(sl.mirrorCenter).sort(),
+    ['activeTemplateId', 'notificationTemplates', 'notifications', 'players', 'templates']
+  );
+  assert.deepEqual(sl.mirrorCenter.notificationTemplates, []);
+  assert.deepEqual(sl.mirrorCenter.notifications, []);
 
   // Explicit playerCount override
   const slOverride = buildServerLogicFromGilContext(richCtx, luaScripts, { playerCount: 8 });

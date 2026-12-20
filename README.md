@@ -54,10 +54,11 @@
 
 本项目内置零依赖的独立解析与转换引擎 [lib/gil-parser/](./lib/gil-parser/README.md)（参考 [luern0313/UGC-File-Generate-Utils](https://github.com/luern0313/UGC-File-Generate-Utils) 的 24 字节容器帧与 Raw Protobuf 约定），可脱离模拟器独立运行，也可通过右侧工作台或 `qxqy_gil_*` MCP 工具调用：
 
-### 1. `.gil → 模拟器`（提取与 1.0.x 转换）
+### 1. `.gil → 模拟器`（提取与 1.1.0 / 1.0.x 转换）
 - **功能拆组与依赖闭包**：自动识别并保护内置 HUD 布局，按服务端「客户端控件容器（82）」与客户端模板拆组；自动递归纳入模板引用（89）与网格列表项（92）依赖子模板，以及 Lua `require(...)` 传递依赖模块，默认同出 `.gia` + `.save.json` + `gil-ui-bridge.json` + `lua/`。
-- **上游 1.0.x `serverLogic` 完整转换**：
+- **上游 1.1.0（兼容 1.0.x）`serverLogic` 完整转换**：
   - 从 `f4`/`f5` 提取自定义变量（支持 `Vector3`、列表默认值与 `Dict` 键值探测），生成正式 `serverLogic.variables.defs`（覆盖全部 23 种类型，含 `Faction` / `FactionList` / `StructList`，自动 `Int32` 钳制与 UTF-8 长度截断）；
+  - 当检测到镜像存档交互时，生成符合上游 `1.1.0` 完整 5 键规范的 `serverLogic.mirrorCenter`（`players` / `templates` / `activeTemplateId` / `notificationTemplates` / `notifications`）。
   - 自动避让上游玩家保留变量名（`1_chip_1`–`10_chip_1`、`2_mirror_1`），按需生成最小 `saveStructs`/`saveTemplates` 或 `mirrorCenter` 脚手架；
   - 从 `f10` 提取信号定义生成 `serverLogic.signalSchemas` 与具名参数信号桩规则；
   - 结合 `f11` 关卡人数配置与 Lua `Player1..16`/`Avatar1..16` 自动推断 1–16 人 `serverLogic.playerCount`（支持 `--player-count` 覆盖）。
