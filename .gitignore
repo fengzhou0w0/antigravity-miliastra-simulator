@@ -23,5 +23,7 @@ gil-context/
 exports/
 .qxqy-script-sync-backups/
 .qxqy-guid-sync-backups/
+.qxqy-mcp-cache/
+.qxqy-*-tmp-*
 workspaces.json
 blind_sessions.json
