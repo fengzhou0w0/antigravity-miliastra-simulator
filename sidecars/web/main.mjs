@@ -1158,9 +1158,11 @@ function createProxyServer() {
 
 // 1. Fixed loopback proxy port (default 4173, for MCP App iframe & direct browser access)
 const fixedPort = Number(process.env.QXQY_PROXY_PORT || 4173);
+let ownsFixedPort = false;
 const fixedServer = createProxyServer();
 fixedServer.on('error', () => {}); // Yield silently if 4173 is already occupied
 fixedServer.listen(fixedPort, '127.0.0.1', () => {
+  ownsFixedPort = true;
   writeState(s => {
     s.proxyOrigin = `http://127.0.0.1:${fixedPort}`;
     s.proxyToken = SIDECAR_CSRF_TOKEN;
@@ -1172,7 +1174,10 @@ const sidecarPort = Number(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || 0);
 if (sidecarPort > 0 && sidecarPort !== fixedPort) {
   const sidecarServer = createProxyServer();
   sidecarServer.listen(sidecarPort, '127.0.0.1', () => {
-    writeState(s => { s.proxyToken = SIDECAR_CSRF_TOKEN; });
+    // Only the process that owns fixedPort (4173) may publish proxyToken
+    if (ownsFixedPort) {
+      writeState(s => { s.proxyToken = SIDECAR_CSRF_TOKEN; });
+    }
   });
 }
 
