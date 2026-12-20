@@ -46,18 +46,35 @@
 
 ## 本项目模块一览
 
-在 Antigravity 2.0 中对上游体验做了原生封装与扩展，每个模块只做一件事：
+在 Antigravity 2.0 中对上游体验做了原生封装与扩展，各模块职责如下：
 
-| 模块 | 大概干啥 | 详细文档 |
-| :--- | :--- | :--- |
-| **多工作区 MCP 路由** | 自动绑定当前活跃工作区并隔离多项目句柄，免去手动改 `--workspace`。 | [architecture.md](./docs/architecture.md) |
-| **Sidecar 内嵌反代** | 把 Web 编辑器和试玩页安全嵌进 Antigravity 右侧面板，支持多实例隔离与导出自动落盘。 | [architecture.md](./docs/architecture.md) |
-| **左右实时联动与防断连** | 通过 `qxqy_live_control` 与 SSE 总线直控右侧会话，超大响应自动落盘防单帧超限，崩溃自动重连。 | [architecture.md](./docs/architecture.md) |
-| **五大生命周期门禁** | 在系统层强制执行 Steps 1–4 锁模拟器、2D/3D 分流、盲测隔离、GUID 清账与证据检查（可用 `.qxqy-gates.json` 按需松绑）。 | [rules/AGENTS.md](./rules/AGENTS.md) |
-| **非侵入式 Mod 机制** | 不改 `node_modules`，通过代理层与 `--import` 热修补资源或脚本；顶栏「Mod」菜单可随时开关。 | [mods/MODDING.md](./mods/MODDING.md) |
-| **`.gil`/`.gia` 双向转换器** | 零依赖解析/补丁引擎，支持 `.gil` UI 提取试玩、`serverLogic` 转换、两步暂存预览 Diff 与无损回写。 | [lib/gil-parser/README.md](./lib/gil-parser/README.md) |
-| **可视化 `.gil` 工作台** | 右侧内置统一面板（`app_gil_workbench`），负责按目录接入、历史记录、一键提取试玩与安全导出。 | [lib/gil-parser/README.md](./lib/gil-parser/README.md) |
-| **原生 Orchestrator 流水线** | 使用 `run_workflow` 串联卡片盲审、并行规格与黑盒试玩盲测。 | [qxqy_studio_pipeline.py](./skills/qxqy-game-studio/workflows/qxqy_studio_pipeline.py) |
+### 多工作区 MCP 路由
+
+通过 `hooks.json` 实时同步当前活跃工作区，并由 `bin/mcp-workspace-router.mjs` 动态管理多项目进程池与句柄隔离（`ws-<hash>:project-<n>`）。新建或切换游戏工程时无需手动改 `--workspace`，多项目并发互不冲突。详见 [系统架构](./docs/architecture.md)。
+
+### Sidecar 内嵌反代与多实例隔离
+
+由 `sidecars/web/` 托管本地回环反代，把上游编辑器和试玩页安全嵌入 Antigravity 右侧面板（自动剥离 `frame-ancestors`、处理冷启动竞态并让沙箱 `.gia` 导出自动落盘）。同时支持创建与切换多个完全隔离的模拟器实例，并可一键初始化实例。详见 [系统架构](./docs/architecture.md)。
+
+### 左右实时联动与防断连
+
+提供 `qxqy_live_control` 工具与 `/__qxqy_live/*` SSE 总线，左侧 AI 可直接分片读写右侧正在运行的编辑器会话、查看试玩状态与日志、抓取前端报错、切换视图与开关 Mod。超大返回会自动落盘到 `.qxqy-mcp-cache/` 避免单帧断连，下游崩溃或超时时自动重启重连。详见 [系统架构](./docs/architecture.md)。
+
+### 五大生命周期硬门禁
+
+通过 `scripts/qxqy-hook-engine.mjs` 在系统层执行工作流保护：锁定 Steps 1–4 模拟器、隔离 2D/3D 知识库、保护 Step 6 黑盒盲测沙箱、拦截未清账 GUID 的实机同步，并在 Stop 阶段校验试玩证据。如需在老存档上快速热修，可在工作区 `.qxqy-gates.json` 中设置 `{ "strictWorkflowGates": false }` 松绑。详见 [rules/AGENTS.md](./rules/AGENTS.md)。
+
+### 非侵入式运行时 Mod 机制
+
+在不修改 `node_modules` 上游文件的前提下，通过代理层和 `--import` 钩子实现资源热补丁、同源脚本注入与后端模块补丁。顶栏「Mod」菜单支持逐项勾选启停并自动刷新视图，当前内置 `mask-enable-fill` 与 `nonmask-primitive-radial90`。详见 [mods/MODDING.md](./mods/MODDING.md)。
+
+### `.gil` / `.gia` 双向转换器与可视化工作台
+
+内置零依赖的 `lib/gil-parser/` 解析与无损补丁引擎，并在右侧面板提供统一的 `app_gil_workbench` 可视化工作台。支持按目录接入 `.gil`、一键提取试玩（含 `serverLogic` 与 Lua 依赖闭包）、两步暂存预览 UI 树 Diff，以及安全无损回写新 `.gil`（绝不覆盖源文件）。详见 [lib/gil-parser/README.md](./lib/gil-parser/README.md)。
+
+### 原生 Orchestrator 流水线
+
+基于 Antigravity `run_workflow` 驱动独立无历史上下文的子智能体，串联游戏卡片两步盲审、Step 3/4 并行规格编写与 Step 6 纯视觉黑盒试玩盲测。详见 [qxqy_studio_pipeline.py](./skills/qxqy-game-studio/workflows/qxqy_studio_pipeline.py)。
 
 ---
 
@@ -100,36 +117,31 @@ npm run install:win   # 或 npm run install:unix
 
 ---
 
-## 文档树与开源协议
+## 文档树
 
-```text
-反重力千星模拟器
-├── 文档与日志
-│   ├── CHANGELOG.md                          # 全版本精简中文变更日志与未发布清单
-│   ├── docs/dev-log.md                       # 本地开发日志与验证基线
-│   ├── docs/architecture.md                  # 系统架构与四大底层工程问题解析
-│   └── docs/release-notes/                   # 独立发行版说明
-│       ├── v1.3.1.md
-│       ├── v1.4.0.md
-│       └── v1.4.2.md
-├── 模块分文档
-│   ├── mods/MODDING.md                       # 非侵入式 Mod 机制与开发指南
-│   ├── lib/gil-parser/README.md              # .gil / .gia 解析、双向转换与 CLI 手册
-│   ├── rules/AGENTS.md                       # 下游 2D+Lua 游戏工程门禁与路由规则
-│   └── RUNTIME_LOCK.json                     # 上游运行时版本锁定配置
-├── 研究历程与项目诞生（Orchestrator 逆向归档）
-│   ├── docs/research/README.md               # 研究历程总览与立项实录
-│   ├── docs/research/05-knowledge-and-migration-guide.md   # 图文知识总报告（首推精读）
-│   ├── docs/research/01-ppt-knowledge-analysis.md          # 38 页课件全量知识解析
-│   ├── docs/research/02-dsh-upstream-reverse-engineering.md  # DeepSeek Harness 与上游 6 仓逆向
-│   ├── docs/research/03-antigravity-native-mapping.md      # Antigravity 2.0 原生定制对标
-│   ├── docs/research/04-final-architecture-blueprint.md    # 四大陷阱修正与架构蓝图
-│   └── docs/research/scripts/                # 原始研究编排脚本
-│       ├── orchestrate_research.py
-│       └── consolidate_ppt.py
-└── 开源协议与声明
-    ├── LICENSE                               # GNU General Public License v3.0 or later
-    └── THIRD_PARTY_NOTICES.md                # 第三方归属与致谢声明
-```
+按任务逐层阅读；各模块文档负责自己的专题说明。
 
-快速跳转：[CHANGELOG.md](./CHANGELOG.md) · [系统架构](./docs/architecture.md) · [Mod 指南](./mods/MODDING.md) · [gil-parser 文档](./lib/gil-parser/README.md) · [研究历程总览](./docs/research/README.md) · [开发日志](./docs/dev-log.md) · [第三方声明](./THIRD_PARTY_NOTICES.md) · [GPL-3.0 协议](./LICENSE)
+- **使用与接入**
+  - [上游完整使用指南](https://github.com/duduk233/miliastra-beyond-simulator/blob/master/docs/user-guide.md)：安装接入、示例试玩、AI 制作、游戏交付与常见问题。
+  - [下游游戏工程规则](rules/AGENTS.md)：七步 TDD 流程、门禁契约与模拟器操作约定。
+  - [运行时版本锁](RUNTIME_LOCK.json)：当前锁定的上游运行时版本与兼容范围。
+  - [版本公告（GitHub Releases）](https://github.com/fengzhou0w0/antigravity-miliastra-simulator/releases)：各版本精简中文更新说明。
+- **实现与维护**
+  - [系统架构](docs/architecture.md)：整体设计、MCP 路由、Sidecar 代理与四大底层工程问题解析。
+  - [Mod 机制与开发指南](mods/MODDING.md)：非侵入式热补丁原理、类型说明与内置 Mod。
+  - [`.gil` / `.gia` 解析与双向转换](lib/gil-parser/README.md)：容器解析、无损补丁、双向工作台与 CLI 手册。
+  - [仓库维护约定](AGENTS.md)：上游同步、下游对齐、自动部署推送与变更日志规范。
+  - [变更日志](CHANGELOG.md)：全版本精简中文变更记录与 `[Unreleased]` 未发布清单。
+  - [本地开发日志](docs/dev-log.md)：跨会话工程决策与验证基线。
+- **研究历程与项目诞生**
+  - [研究历程总览](docs/research/README.md)：Orchestrator 多智能体逆向过程与立项实录。
+  - [图文知识总报告](docs/research/05-knowledge-and-migration-guide.md)：首推精读的汇总指南。
+    - [38 页课件全量知识解析](docs/research/01-ppt-knowledge-analysis.md)
+    - [DeepSeek Harness 与上游 6 仓逆向](docs/research/02-dsh-upstream-reverse-engineering.md)
+    - [Antigravity 2.0 原生定制对标](docs/research/03-antigravity-native-mapping.md)
+    - [四大陷阱修正与架构蓝图](docs/research/04-final-architecture-blueprint.md)
+  - 原始编排脚本：[orchestrate_research.py](docs/research/scripts/orchestrate_research.py) · [consolidate_ppt.py](docs/research/scripts/consolidate_ppt.py)
+
+## 开源协议
+
+[GNU GPL v3.0 or later（LICENSE）](LICENSE) · [第三方归属与致谢声明（THIRD_PARTY_NOTICES.md）](THIRD_PARTY_NOTICES.md) · [源码仓库](https://github.com/fengzhou0w0/antigravity-miliastra-simulator)
