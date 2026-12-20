@@ -44,37 +44,117 @@
 
 ---
 
-## 本项目模块一览
+## 多工作区 MCP 路由
 
-在 Antigravity 2.0 中对上游体验做了原生封装与扩展，各模块职责如下：
+通过 `hooks.json` 实时追踪当前活跃工作区，并由 `bin/mcp-workspace-router.mjs` 动态托管后端进程池：
 
-### 多工作区 MCP 路由
+- **自动绑定**：新建或切换游戏目录时无需再手动修改 `--workspace` 启动参数。
+- **句柄隔离**：以 `ws-<hash>:project-<n>` 命名空间隔离工程句柄，多项目并发打开互不串档。
+- **路径归一**：自动将工作区内相对路径归一化后转发给下游 `beyond-simulator-mcp`。
 
-通过 `hooks.json` 实时同步当前活跃工作区，并由 `bin/mcp-workspace-router.mjs` 动态管理多项目进程池与句柄隔离（`ws-<hash>:project-<n>`）。新建或切换游戏工程时无需手动改 `--workspace`，多项目并发互不冲突。详见 [系统架构](./docs/architecture.md)。
+详见 [系统架构](./docs/architecture.md)。
 
-### Sidecar 内嵌反代与多实例隔离
+---
 
-由 `sidecars/web/` 托管本地回环反代，把上游编辑器和试玩页安全嵌入 Antigravity 右侧面板（自动剥离 `frame-ancestors`、处理冷启动竞态并让沙箱 `.gia` 导出自动落盘）。同时支持创建与切换多个完全隔离的模拟器实例，并可一键初始化实例。详见 [系统架构](./docs/architecture.md)。
+## Sidecar 内嵌反代与多实例隔离
 
-### 左右实时联动与防断连
+由 `sidecars/web/` 托管本地回环反代，把上游编辑器和试玩页安全嵌进 Antigravity 右侧面板：
 
-提供 `qxqy_live_control` 工具与 `/__qxqy_live/*` SSE 总线，左侧 AI 可直接分片读写右侧正在运行的编辑器会话、查看试玩状态与日志、抓取前端报错、切换视图与开关 Mod。超大返回会自动落盘到 `.qxqy-mcp-cache/` 避免单帧断连，下游崩溃或超时时自动重启重连。详见 [系统架构](./docs/architecture.md)。
+- **无缝内嵌**：自动剥离 `frame-ancestors` 限制并对齐同源 `Host` / `Origin`，解决冷启动 `ECONNREFUSED` 竞态。
+- **沙箱导出落盘**：通过同源下载垫片拦截被 iframe 沙箱阻断的 `.gia` 下载，直接落盘至当前实例目录 `exports/`。
+- **多实例隔离**：顶栏支持创建、切换和删除独立实例，每个实例拥有隔离的工作区、后端进程与工作台状态，并支持一键「初始化实例」。
 
-### 五大生命周期硬门禁
+详见 [系统架构](./docs/architecture.md)。
 
-通过 `scripts/qxqy-hook-engine.mjs` 在系统层执行工作流保护：锁定 Steps 1–4 模拟器、隔离 2D/3D 知识库、保护 Step 6 黑盒盲测沙箱、拦截未清账 GUID 的实机同步，并在 Stop 阶段校验试玩证据。如需在老存档上快速热修，可在工作区 `.qxqy-gates.json` 中设置 `{ "strictWorkflowGates": false }` 松绑。详见 [rules/AGENTS.md](./rules/AGENTS.md)。
+---
 
-### 非侵入式运行时 Mod 机制
+## 左右实时联动与防断连
 
-在不修改 `node_modules` 上游文件的前提下，通过代理层和 `--import` 钩子实现资源热补丁、同源脚本注入与后端模块补丁。顶栏「Mod」菜单支持逐项勾选启停并自动刷新视图，当前内置 `mask-enable-fill` 与 `nonmask-primitive-radial90`。详见 [mods/MODDING.md](./mods/MODDING.md)。
+提供 `qxqy_live_control` 工具与 `/__qxqy_live/*` SSE 总线，让左侧 AI 可以直接操控右侧正在运行的模拟器会话：
 
-### `.gil` / `.gia` 双向转换器与可视化工作台
+| 类别 | 可直接完成的操作 |
+| :--- | :--- |
+| **编辑器会话** | 按分片读取/修改内存存档（`editor_get` / `editor_patch`），保存或重载后通过 SSE 自动刷新右侧画面 |
+| **试玩与日志** | 读取试玩状态、操控运行、查看 Lua/服务端日志以及抓取前端报错（`client_logs`） |
+| **界面与扩展** | 切换编辑器/试玩视图、查询或开关 Mod、管理实例以及调用 `.gil` 工作台 |
+| **防断连与自愈** | `qxqy_studio_get` 等超大响应自动落盘至 `.qxqy-mcp-cache/` 并返回精简摘要；下游崩溃或超时自动重启重连 |
 
-内置零依赖的 `lib/gil-parser/` 解析与无损补丁引擎，并在右侧面板提供统一的 `app_gil_workbench` 可视化工作台。支持按目录接入 `.gil`、一键提取试玩（含 `serverLogic` 与 Lua 依赖闭包）、两步暂存预览 UI 树 Diff，以及安全无损回写新 `.gil`（绝不覆盖源文件）。详见 [lib/gil-parser/README.md](./lib/gil-parser/README.md)。
+详见 [系统架构](./docs/architecture.md)。
 
-### 原生 Orchestrator 流水线
+---
 
-基于 Antigravity `run_workflow` 驱动独立无历史上下文的子智能体，串联游戏卡片两步盲审、Step 3/4 并行规格编写与 Step 6 纯视觉黑盒试玩盲测。详见 [qxqy_studio_pipeline.py](./skills/qxqy-game-studio/workflows/qxqy_studio_pipeline.py)。
+## 五大生命周期硬门禁
+
+通过 `scripts/qxqy-hook-engine.mjs` 在系统层保护七步 TDD 流程，避免 AI 跳步或误改：
+
+- **`gateA_blindPlaytest`**：Step 6 黑盒盲测期间禁止偷看源码与按名点击，保证纯视觉试玩。
+- **`gateB_lockSimSteps1to4`**：Steps 1–4 期间锁定模拟器工具，防止未完成设计与用例就提前开写。
+- **`gateC_isolate2d3dKnowledge`**：严格隔离 2D 客户端与 3D 服务端知识库语料，避免混用 API。
+- **`gateD_requireGuidAckBeforeSync`**：存在未清账 `controlGuidChanges` 时拦截实机脚本同步。
+- **`gateE_requirePlaytestEvidenceOnStop`**：Step 6 结束时校验是否已记录 `runtime=simulator` 试玩证据。
+
+如需在老存档上快速热修并跳过前四步限制，可在工作区根目录放置 `.qxqy-gates.json`：
+
+```json
+{
+  "strictWorkflowGates": false
+}
+```
+
+详见 [下游游戏工程规则](./rules/AGENTS.md)。
+
+---
+
+## 非侵入式运行时 Mod 机制
+
+在不修改 `node_modules` 上游文件的前提下，通过三种机制对模拟器做可逆热补丁：
+
+- **`asset` 资源热补丁**：拦截并修补 `/play-renderer.js` 等静态资源，锚点不匹配时安全降级。
+- **`client-script` 同源脚本注入**：通过 `/__qxqy_mod/<id>.js` 注入页面，符合 `script-src 'self'` 安全策略。
+- **`backend` 后端模块补丁**：通过 Node `--import` 在运行时无侵入修补后端模块，切换开关后自动重启生效。
+
+顶栏「实例」按钮左侧提供 **Mod** 下拉开关，可随时勾选启停并自动刷新视图。当前内置：
+
+- **`mask-enable-fill`**：修复图片遮罩管线缺失 `fillType` / `fillAmount` 填充裁剪的问题。
+- **`nonmask-primitive-radial90`**：跳过非遮罩内置基础图形的 `Radial90` 扇形裁切，修复局部装饰缺失。
+
+详见 [Mod 机制与开发指南](./mods/MODDING.md)。
+
+---
+
+## `.gil` / `.gia` 双向转换器与可视化工作台
+
+内置零依赖的 `lib/gil-parser/` 解析与无损补丁引擎，并在右侧面板提供统一的 **`app_gil_workbench`** 可视化工作台：
+
+- **`.gil → 模拟器`（提取与转换）**：按文件夹接入 `.gil` 并保留按目录历史记录；自动拆解 UI 功能单元、递归收集模板与 Lua `require` 依赖闭包；转换为上游 `1.1.0`（兼容 `1.0.x`）的 `serverLogic`、变量/信号与玩家人数配置，并默认开启鼠标交互支持一键试玩。
+- **`模拟器 → .gil`（无损回写与导出）**：采用「暂存并预览 UI 树 Diff → 确认导出新 `.gil`」两步流程，绝不覆写原文件；未改动顶层段字节级原样透传，兼容新版稀疏空白 `.gil` 自动补齐默认布局，发生 GUID 冲突时自动输出重映射账本并校准 Lua 引用。
+
+常用 CLI 命令：
+
+```bash
+# 盘点与提取客户端 UI（默认同出 .gia + .save.json + gil-ui-bridge.json + lua/）
+npm run gil-parse -- extract-ui ./stage.gil --all --all-scripts --out ./extracted-ui
+
+# 携带溯源账本原位无损回写（输出新文件，绝不覆盖源文件）
+npm run gil-parse -- inject-ui ./stage.gil --gia ./reexported.gia --bridge ./extracted-ui/gil-ui-bridge.json --out ./stage.v2.gil
+
+# 导出服务端只读上下文并做 Lua 引用拼写体检
+npm run gil-parse -- audit-lua ./stage.gil --from-save ./game.save.json
+```
+
+详见 [lib/gil-parser/README.md](./lib/gil-parser/README.md)。
+
+---
+
+## 原生 Orchestrator 流水线
+
+基于 Antigravity `run_workflow` 启动彼此隔离、无历史上下文的子智能体，串联三个关键质检阶段：
+
+1. **前置核验与卡片盲审**：执行知识库 `PREFLIGHT` 检查，并由独立子智能体对游戏卡片做两步盲猜审稿。
+2. **并行规格编写**：同步推进 Step 3 测试用例与 Step 4 美术规范编写。
+3. **黑盒视觉盲测**：在 Step 6 启动带沙箱标记的独立视觉代理进行慢放试玩，结束后固化 `blind-1.json` 回归用例。
+
+详见 [qxqy_studio_pipeline.py](./skills/qxqy-game-studio/workflows/qxqy_studio_pipeline.py)。
 
 ---
 
