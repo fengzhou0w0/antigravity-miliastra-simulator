@@ -1203,6 +1203,12 @@ test('13. Upstream 1.1.0 parity: changelog lock, mods apply cleanly, review shim
   // Verify SESSION_SHIM_JS guards /editor/play?review=1#<reviewId> against sessionStorage pollution
   const mainSrc = readFileSync(join(repoRoot, 'sidecars', 'web', 'main.mjs'), 'utf8');
   assert.ok(mainSrc.includes("var isReviewMode = location.pathname === '/editor/play' && params.get('review') === '1';"));
+  assert.ok(mainSrc.includes('let ownsFixedPort = false;'), 'sidecar must guard proxyToken writes with ownsFixedPort');
+  assert.ok(mainSrc.includes("req.method === 'OPTIONS' && reqPath === '/__qxqy_mods/toggle'"), 'sidecar must handle CORS preflight for mod toggle fallback');
+
+  // Verify studio-app-html.mjs keeps direct toggle fallback when host app_gil_workbench fails
+  const studioHtmlSrc = readFileSync(join(repoRoot, 'lib', 'gil-workbench', 'studio-app-html.mjs'), 'utf8');
+  assert.ok(studioHtmlSrc.includes("fetch(PROXY + '/__qxqy_mods/toggle'"), 'studio UI must retain direct mod toggle fallback');
 
   // Verify Gate B blocks qxqy_studio_play_annotate during Steps 1-4
   const tmp = mkdtempSync(join(tmpdir(), 'qxqy-gate-b-annotate-'));
@@ -1226,7 +1232,8 @@ test('13. Upstream 1.1.0 parity: changelog lock, mods apply cleanly, review shim
     rmSync(tmp, { recursive: true, force: true });
   }
 
-  // Verify all 3 mods patch installed beyond-simulator-web / beyond-simulator-mcp 1.1.0 cleanly
+  // Verify obsolete fix-sibling-order mod is removed and remaining 2 mods patch 1.1.0 cleanly
+  assert.equal(existsSync(join(repoRoot, 'mods', 'fix-sibling-order.mod.mjs')), false, 'fix-sibling-order mod should be removed');
   const appData = process.env.APPDATA || '';
   const globalModules = appData ? join(appData, 'npm', 'node_modules') : '';
   const webPkgPath = join(globalModules, 'beyond-simulator-web', 'package.json');
@@ -1235,32 +1242,19 @@ test('13. Upstream 1.1.0 parity: changelog lock, mods apply cleanly, review shim
     const webVer = JSON.parse(readFileSync(webPkgPath, 'utf8')).version;
     const mcpVer = JSON.parse(readFileSync(mcpPkgPath, 'utf8')).version;
     if (webVer === '1.1.0' && mcpVer === '1.1.0') {
-      const { default: fixSibling } = await import('../mods/fix-sibling-order.mod.mjs');
       const { default: maskFill } = await import('../mods/mask-enable-fill.mod.mjs');
       const { default: nonmaskR90 } = await import('../mods/nonmask-primitive-radial90.mod.mjs');
 
-      for (const file of [
-        join(globalModules, 'beyond-simulator-web', 'dist', 'server.js'),
-        join(globalModules, 'beyond-simulator-web', 'dist', 'worker.js'),
-        join(globalModules, 'beyond-simulator-mcp', 'dist', 'index.js'),
-        join(globalModules, 'beyond-simulator-mcp', 'dist', 'worker.js'),
-      ]) {
-        const res = fixSibling.apply(readFileSync(file, 'utf8'));
-        assert.equal(res.applied, true, `fix-sibling-order backend must patch ${file}`);
-      }
-
       const prPath = join(globalModules, 'beyond-simulator-web', 'dist', 'public', 'play-renderer.js');
       const prCode = readFileSync(prPath, 'utf8');
-      const r1 = fixSibling.applyAsset(prCode);
-      assert.equal(r1.applied, true, 'fix-sibling-order asset must patch 1.1.0 play-renderer.js');
-      const r2 = maskFill.apply(r1.code);
-      assert.equal(r2.applied, true, 'mask-enable-fill must patch 1.1.0 play-renderer.js');
-      const r3 = nonmaskR90.apply(r2.code);
-      assert.equal(r3.applied, true, 'nonmask-primitive-radial90 must patch 1.1.0 play-renderer.js');
+      const r1 = maskFill.apply(prCode);
+      assert.equal(r1.applied, true, 'mask-enable-fill must patch 1.1.0 play-renderer.js');
+      const r2 = nonmaskR90.apply(r1.code);
+      assert.equal(r2.applied, true, 'nonmask-primitive-radial90 must patch 1.1.0 play-renderer.js');
 
       const syntaxCheck = join(tmp, 'play-renderer-patched.mjs');
       mkdirSync(tmp, { recursive: true });
-      writeFileSync(syntaxCheck, r3.code, 'utf8');
+      writeFileSync(syntaxCheck, r2.code, 'utf8');
       try {
         execFileSync(process.execPath, ['--check', syntaxCheck], { stdio: 'pipe' });
       } finally {

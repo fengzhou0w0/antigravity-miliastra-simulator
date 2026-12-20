@@ -44,9 +44,9 @@
   - 访问 `GET /__qxqy_mods` 可实时查看所有 Mod 的加载状态、命中次数与降级原因；
   - 设置环境变量 `QXQY_DISABLE_MODS=1`（或逗号分隔的 Mod ID）可强制禁用全部或指定 Mod，便于与上游原版做 A/B 对照。
 - **内置 Mod**：
-  - `fix-sibling-order`（`v1.0.0`，`backend` + `asset`）：同步修复 `beyond-simulator-web` / `beyond-simulator-mcp`（含 `worker_threads`）中 `GetSiblingIndex` / `SetSiblingIndex` 的索引反转与 `play-renderer.js` 中 `e.zIndex=-lt(t.z)` 负号反转，使 `SetAsFirstSibling()`（索引 0）沉底、`SetAsLastSibling()`（末尾）置顶，解决复杂 UI 调用 `Sibling` 排序后背景层反盖全屏界面的问题。
-  - `mask-enable-fill`（`v1.1.0`）：在 `play-renderer.js` 的图片遮罩管线（`tw`/`Jv`/`Zv`/`Qv`/`ew`/`jf`/`Xf`）中补回并应用 `fillType` / `fillAmount` 裁剪，修复 `Radial90` 等带填充裁剪的图片遮罩显示为完整轮廓的渲染缺陷。
-  - `nonmask-primitive-radial90`（`v1.0.0`）：针对上游与千星实机渲染的差异，跳过非遮罩内置图形（`StaticReference` 且 `100001..100200`）的 `Radial90` 扇形裁切，修复非遮罩内置图元被误裁导致局部缺失的问题（可在顶栏 Mod 菜单随时勾选关闭）。
+  - `mask-enable-fill`（`v1.2.0`）：在 `play-renderer.js` 的图片遮罩管线中补回并应用 `fillType` / `fillAmount` 裁剪（兼容 `1.0.x` 与 `1.1.x`），修复 `Radial90` 等带填充裁剪的图片遮罩显示为完整轮廓的渲染缺陷。
+  - `nonmask-primitive-radial90`（`v1.1.0`）：针对上游与千星实机渲染的差异，跳过非遮罩内置图形（`StaticReference` 且 `100001..100200`）的 `Radial90` 扇形裁切（兼容 `1.0.x` 与 `1.1.x`），修复非遮罩内置图元被误裁导致局部缺失的问题（可在顶栏 Mod 菜单随时勾选关闭）。
+  - *已归档移除*：`fix-sibling-order`（上游 `beyond-simulator-web@1.1.0` 已统一 front-to-back 排序语义，不再需要该补丁；后端 `type: 'backend'` Mod 钩子机制继续保留以备后续按需扩展）。
 
 ---
 

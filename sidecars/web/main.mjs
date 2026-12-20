@@ -723,9 +723,19 @@ function createProxyServer() {
     }
 
     // Toggle a simulator mod enabled/disabled state at runtime & persist to mods-state.json
+    const modCorsHeaders = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'access-control-allow-headers': 'content-type, x-qxqy-token',
+    };
+    if (req.method === 'OPTIONS' && reqPath === '/__qxqy_mods/toggle') {
+      res.writeHead(204, modCorsHeaders);
+      res.end();
+      return;
+    }
     if (req.method === 'POST' && reqPath === '/__qxqy_mods/toggle') {
       if (req.headers['x-qxqy-token'] !== SIDECAR_CSRF_TOKEN) {
-        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
+        res.writeHead(403, { ...modCorsHeaders, 'content-type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: false, error: 'Forbidden: invalid x-qxqy-token' }));
         return;
       }
@@ -734,7 +744,7 @@ function createProxyServer() {
         const body = raw.length > 0 ? JSON.parse(raw.toString('utf8')) : {};
         const modId = String(body?.id || '').trim();
         if (!modId) {
-          res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+          res.writeHead(400, { ...modCorsHeaders, 'content-type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ ok: false, error: 'Missing mod id' }));
           return;
         }
@@ -746,12 +756,13 @@ function createProxyServer() {
         }
         const status = result.ok ? 200 : (result.statusCode || 400);
         res.writeHead(status, {
+          ...modCorsHeaders,
           'content-type': 'application/json; charset=utf-8',
           'cache-control': 'no-store',
         });
         res.end(JSON.stringify(result));
       } catch (err) {
-        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+        res.writeHead(400, { ...modCorsHeaders, 'content-type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
       }
       return;

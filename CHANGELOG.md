@@ -2,6 +2,28 @@
 
 All notable changes to **Antigravity Miliastra Simulator** (`antigravity-miliastra-simulator`) will be documented in this file.
 
+## [1.5.0] - 2026-12-20
+
+### Added
+- **Upstream 1.1.0 (DSH 3.1.0) Runtime & Changelog Lock (`RUNTIME_LOCK.json`, `scripts/sync-upstream-skills.mjs`, `skills/UPSTREAM_LOCK.json`)**:
+  - Upgraded pinned upstream packages to `beyond-simulator-mcp@1.1.0` and `beyond-simulator-web@1.1.0` (`compatibleRange: ">=1.0.0 <2.0.0"`).
+  - Recorded upstream changelog URL (`https://docs.qq.com/doc/DQ0N2dHpnSktIUmpu`) across lockfiles, sync scripts, and README.
+  - Synced upstream skills (`qxqy-simulator`, `qxqy-game-studio`) to `duduk233/miliastra-beyond-simulator@2f88c2a587` and `duduk233/Miliastra-image-editor-webui@5be2e2799f`.
+- **Upstream 1.1.0 Feature Parity (`sidecars/web/main.mjs`, `scripts/qxqy-hook-engine.mjs`, `rules/AGENTS.md`)**:
+  - Guarded `SESSION_SHIM_JS` against `/editor/play?review=1#<reviewId>` so AI two-way play annotations never overwrite `sessionStorage` or pollute active editor session tracking.
+  - Added `qxqy_studio_play_annotate` to Gate B (Steps 1–4 simulator lock) and documented `qxqy_studio_play_annotate` + `qxqy_studio_export` (`format: "gia-server"`).
+
+### Changed
+- **Mod Compatibility & Lifecycle (`mods/`)**:
+  - Upgraded `mask-enable-fill` to `v1.2.0` and `nonmask-primitive-radial90` to `v1.1.0` with dual `1.1.x` / `1.0.x` profiles.
+  - **Removed** `fix-sibling-order.mod.mjs` because upstream `1.1.0` already aligns front-to-back `children` ordering with `GetSiblingIndex` / `SetSiblingIndex` and `zIndex = -ht(t.z)`; backend Mod hook infrastructure (`mods/backend-register.mjs`) is retained for future hot-patches.
+
+### Fixed
+- **Right-Hand Panel Mod Toggle Reliability (`sidecars/web/main.mjs`, `lib/gil-workbench/studio-app-html.mjs`, `lib/router/app-handlers.mjs`, `bin/mcp-workspace-router.mjs`)**:
+  - Added `ownsFixedPort` guard in `sidecars/web/main.mjs` so secondary Sidecar instances no longer overwrite `workspaces.json` `proxyToken`.
+  - Added `OPTIONS` CORS preflight support (preserving `x-qxqy-token` CSRF validation) on `/__qxqy_mods/toggle` and automatic direct fetch fallback when the host rejects `app_gil_workbench(set_mod_enabled)`.
+  - Increased backend mod toggle request timeout from `5000ms` to `15000ms` and exposed full error text via `statusEl.title`.
+
 ## [1.4.6] - 2026-12-18
 
 ### Added

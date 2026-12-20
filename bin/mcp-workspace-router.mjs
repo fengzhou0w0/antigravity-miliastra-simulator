@@ -483,7 +483,7 @@ async function handleRpc(req) {
         {
           uri: STUDIO_RESOURCE_URI,
           mimeType: 'text/html;profile=mcp-app',
-          text: renderStudioAppHtml(proxyOrigin),
+          text: renderStudioAppHtml(proxyOrigin, info.raw?.proxyToken || ''),
           _meta: {
             ui: {
               prefersBorder: false,
