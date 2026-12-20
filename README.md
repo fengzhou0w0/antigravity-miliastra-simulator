@@ -1,6 +1,11 @@
 # 反重力千星模拟器
 
-[GPL-3.0 协议](./LICENSE) · [Node.js 22+](https://nodejs.org/) · [Antigravity 2.0 插件](https://antigravity.google/) · [beyond-simulator 1.1.0](./RUNTIME_LOCK.json)
+<p>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3" height="20"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22%2B-339933.svg" alt="Node.js 22+" height="20"></a>
+  <a href="https://antigravity.google/"><img src="https://img.shields.io/badge/Antigravity-2.0%20Plugin-4F46E5.svg" alt="Antigravity 2.0 Plugin" height="20"></a>
+  <a href="./RUNTIME_LOCK.json"><img src="https://img.shields.io/badge/beyond--simulator-1.1.0-10B981.svg" alt="beyond-simulator 1.1.0" height="20"></a>
+</p>
 
 面向《原神》千星奇域 **2D + Lua 游戏开发** 的 **Google Antigravity 2.0** 原生插件：把上游沙箱模拟器、七步 AI 制作工作流、图片编辑协作以及 `.gil` / `.gia` 无损双向工作台整合进一个开箱即用的侧栏插件（推荐配合知识库插件 `miliastra-toolbox` 使用）。
 
