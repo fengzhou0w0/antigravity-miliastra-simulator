@@ -7,6 +7,9 @@
 ### 新增
 - **仓库维护约定（`AGENTS.md`）**：新增本仓库专属维护规则，明确上游同步下游全量对齐、自动部署推送流程，以及全中文精简变更日志规范。
 
+### 修复
+- **修复插件概览页徽章被放大（`README.md`）**：将顶部的 4 个 `shields.io` 图片徽章改为纯文字链接行，避免 Antigravity 插件概览页将其拉伸为全宽大图。
+
 ### 调整
 - **对齐上游 1.1.0 `mirrorCenter` 结构（`lib/gil-parser/save-bridge.mjs`）**：补齐 `notificationTemplates` 与 `notifications` 等完整五键默认结构，并同步更新 `README.md`、`RUNTIME_LOCK.json` 与对应测试断言。
 - **精简全部发行版说明（`CHANGELOG.md`、`docs/release-notes/*.md`）**：将 `v1.0.0`～`v1.5.0` 全部发行说明重写为简体中文并压缩到每条 1～3 句话，并同步更新了线上全部 13 个历史 GitHub Release 页面。
