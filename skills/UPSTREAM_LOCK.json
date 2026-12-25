@@ -1,5 +1,5 @@
 {
-  "syncedAt": "2026-12-20T08:20:05.765Z",
+  "syncedAt": "2026-12-25T06:00:18.759Z",
   "changelogUrl": "https://docs.qq.com/doc/DQ0N2dHpnSktIUmpu",
   "license": "GPL-3.0-or-later",
   "upstreams": [
@@ -16,7 +16,7 @@
     {
       "repo": "duduk233/Miliastra-image-editor-webui",
       "url": "https://github.com/duduk233/Miliastra-image-editor-webui.git",
-      "commit": "5be2e2799f16eaa8d37cce86a2ca73c3409a3c5c",
+      "commit": "88db7c33c1b516b5ae474c024ae3039257c7904a",
       "license": "GPL-3.0",
       "syncedSkills": [
         "miliastra-image-css-builder",
