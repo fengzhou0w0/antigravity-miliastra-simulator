@@ -84,6 +84,9 @@ test('1. Plugin JSON manifests and SPDX/GPL-3.0 compliance files are valid', () 
   const plugin = JSON.parse(readFileSync(join(repoRoot, 'plugin.json'), 'utf8'));
   assert.equal(plugin.name, 'miliastra-simulator');
   assert.equal(plugin.suggestedPrompts.length, 3);
+  const sidecar = JSON.parse(readFileSync(join(repoRoot, 'sidecars/web/sidecar.json'), 'utf8'));
+  assert.equal(sidecar.has_web_ui, false, 'sidecars/web/sidecar.json must not register a duplicate web UI entrypoint');
+  assert.equal(sidecar.ui_config, undefined, 'sidecars/web/sidecar.json must not define ui_config');
   assert.ok(existsSync(join(repoRoot, 'LICENSE')), 'LICENSE must exist');
   assert.ok(readFileSync(join(repoRoot, 'LICENSE'), 'utf8').includes('GNU GENERAL PUBLIC LICENSE'));
   assert.ok(existsSync(join(repoRoot, 'THIRD_PARTY_NOTICES.md')));

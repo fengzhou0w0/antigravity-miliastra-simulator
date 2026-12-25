@@ -9,6 +9,7 @@
 - **`.gil 工作台` 历史清空与详情行折叠**：在历史记录面板增加「清空」按键（`clear_history`），支持一键清空全部或当前目录操作历史且不删除磁盘文件；并在 `.gil 目录` 左侧新增折叠按钮，用于展开/收起关卡、控件、容器/模板等详情行，默认收起以节省空间。
 
 ### 修复
+- **移除右上角插件菜单中重复的「千星模拟器」入口（`sidecars/web/sidecar.json`）**：将本地反代 Sidecar 改为纯后台服务（`has_web_ui: false` 并移除 `ui_config`），仅保留功能完整的 MCP App（`open_qxqy_studio`）菜单入口，避免出现两个同名入口且上方裸页面无工具栏的问题。
 - **隔离并忽略 `.qxqy-mcp-cache/` 缓存目录**：在 `.gitignore` 中补充 `.qxqy-mcp-cache/` 与 `.qxqy-*-tmp-*`，并在 `frame-guard.mjs` 落盘时自动写入 `.qxqy-mcp-cache/.gitignore`，防止本地大快照缓存再次误提交。同时在仓库 `AGENTS.md` 与下游分发规则 `rules/AGENTS.md` 同步补充第三方 `.gil` 样本与 MCP 运行时缓存的保密及严禁提交红线。
 - **修复插件概览页徽章被放大（`README.md`）**：将顶部 4 个 `shields.io` 图片徽章改为带 `height="20"` 的内联 `<p><a><img></a></p>` 写法，既保留图片徽章，又避免被 Antigravity 插件概览页拉伸为全宽大图。
 - **提升 `.gil 工作台` 下拉框与输入框对比度**：为 `select` / `input[type="text"]`（尤其是卡片内的目标 `.gil` 和当前存档下拉框）设置与背景区分明显的深灰底色、清晰边框、hover/focus 状态及深色 `option` 兜底，解决未选中时与黑色背景融为一体的问题。
