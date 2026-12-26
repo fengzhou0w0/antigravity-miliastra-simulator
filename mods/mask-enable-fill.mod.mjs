@@ -4,11 +4,11 @@
 
 export default {
   id: 'mask-enable-fill',
-  version: '1.2.0',
+  version: '1.3.0',
   type: 'asset',
   targetPackage: 'beyond-simulator-web',
   targetVersions: '>=1.0.0 <2.0.0',
-  description: '在 play-renderer.js 的图片遮罩管线中补回并应用 fillType / fillAmount 裁剪（兼容 1.0.x 与 1.1.x，修复 Radial90 等遮罩显示为完整轮廓的渲染缺陷）。',
+  description: '在 play-renderer.js 的图片遮罩管线中补回并应用 fillType / fillAmount 裁剪（兼容 1.0.x / 1.1.0 / 1.1.1，修复 Radial90 等遮罩显示为完整轮廓的渲染缺陷）。',
 
   match(reqPath) {
     return reqPath === '/play-renderer.js' || reqPath.endsWith('/play-renderer.js');
@@ -20,7 +20,42 @@ export default {
     }
 
     const profiles = [
-      // Profile 1: beyond-simulator-web 1.1.x play-renderer.js
+      // Profile 0: beyond-simulator-web 1.1.1 play-renderer.js
+      {
+        twHead: 'function jE(r){let e=[],t=0,i=(n,o=null)=>{',
+        twMask: 'if(s.mask){let d=s.mask,u=VE(d.matrix);e.push({id:c,parent:o,z:l,group:!1,kind:"image",primitive:d.primitive||"rect",imageColor:0,imageId:d.imageId,imageSource:d.imageSource,imageType:d.imageType,reverseMaskArea:d.reverseMaskArea,',
+        jv: 'reverseMaskArea:r.reverseMaskArea===!0,softEdgeMode:o?"Percentage":"Pixel",featherX:n&&o?c(t,r.horizontalSoftRange):s/l.x,featherY:n&&o?c(i,r.verticalSoftRange):a/l.y}',
+        zv: 'function $E(r){return r.primitive==="rect"&&!(r.featherX>0||r.featherY>0)}',
+        qv: 'let o=t.primitive&&t.primitive!=="rect"?GE(r,e,t,i):Nc(t.width/2-Math.abs(r),t.featherX,t.softEdgeMode)*Nc(t.height/2-Math.abs(e),t.featherY,t.softEdgeMode);',
+        ew: 'function HE(r,e,t){let i=r.primitive&&r.primitive!=="rect"?lg(r,e,t):null;return(n,o)=>WE(n,o,r,i)}',
+        jfDraw: 'if(s.translate(1,1),s.fillStyle="#fff",r.width>0&&r.height>0)if(r.primitive==="sprite"&&t?.image){let l=Lc(t.meta,r.imageType)==="Stretch"?LE(t.image,t.meta,r.width,r.height,e,1536,2):t.image;s.drawImage(l,0,0,i,n)}else s.translate(i/2,n/2),NE(s,r.primitive,i,n);',
+        xf: 'i=r.primitive&&r.primitive!=="rect"?lg(r,e,t):null;',
+        patchedTwHead: 'function jE(r){let e=[],t=0,__fillById=new Map((r||[]).filter(x=>x&&x.id!=null&&x.fillType&&x.fillType!=="Unused").map(x=>[x.id,x])),i=(n,o=null)=>{',
+        patchedTwMask: 'if(s.mask){let d=s.mask,u=VE(d.matrix),__fm=__fillById.get(d.id);e.push({id:c,parent:o,z:l,group:!1,kind:"image",primitive:d.primitive||"rect",imageColor:0,imageId:d.imageId,imageSource:d.imageSource,imageType:d.imageType,reverseMaskArea:d.reverseMaskArea,...(d.fillType||__fm?.fillType?{fillType:d.fillType??__fm.fillType,fillHorizontalType:d.fillHorizontalType??__fm.fillHorizontalType,fillVerticalType:d.fillVerticalType??__fm.fillVerticalType,fillRadial90Type:d.fillRadial90Type??__fm.fillRadial90Type,fillRadialType:d.fillRadialType??__fm.fillRadialType,fillAmount:d.fillAmount??__fm.fillAmount}:{}),',
+        patchedJv: 'reverseMaskArea:r.reverseMaskArea===!0,fillType:r.fillType?.Name??r.fillType??null,fillHorizontalType:r.fillHorizontalType?.Name??r.fillHorizontalType??null,fillVerticalType:r.fillVerticalType?.Name??r.fillVerticalType??null,fillRadial90Type:r.fillRadial90Type?.Name??r.fillRadial90Type??null,fillRadialType:r.fillRadialType?.Name??r.fillRadialType??null,fillAmount:r.fillAmount,softEdgeMode:o?"Percentage":"Pixel",featherX:n&&o?c(t,r.horizontalSoftRange):s/l.x,featherY:n&&o?c(i,r.verticalSoftRange):a/l.y}',
+        patchedZv: 'function $E(r){return r.primitive==="rect"&&!(r.featherX>0||r.featherY>0)&&!SE(r,r.width,r.height)}',
+        patchedQv: 'let o=(t.primitive&&t.primitive!=="rect")||SE(t,t.width,t.height)?GE(r,e,t,i):Nc(t.width/2-Math.abs(r),t.featherX,t.softEdgeMode)*Nc(t.height/2-Math.abs(e),t.featherY,t.softEdgeMode);',
+        patchedEw: 'function HE(r,e,t){let i=(r.primitive&&r.primitive!=="rect")||SE(r,r.width,r.height)?lg(r,e,t):null;return(n,o)=>WE(n,o,r,i)}',
+        patchedJfDraw: [
+          'if(s.translate(1,1),s.fillStyle="#fff",r.width>0&&r.height>0){',
+          'let __f=SE(r,i,n);',
+          'if(__f?.kind!=="empty"){',
+          's.save();',
+          'if(__f){',
+          's.translate(i/2,n/2);s.beginPath();',
+          'if(__f.kind==="rect")s.rect(__f.x,__f.y,__f.width,__f.height);',
+          'else if(__f.kind==="polygon"&&__f.points?.length>=6){s.moveTo(__f.points[0],__f.points[1]);for(let __k=2;__k<__f.points.length;__k+=2)s.lineTo(__f.points[__k],__f.points[__k+1]);s.closePath()}',
+          's.clip();s.translate(-i/2,-n/2);',
+          '}',
+          'if(r.primitive==="sprite"&&t?.image){let l=Lc(t.meta,r.imageType)==="Stretch"?LE(t.image,t.meta,r.width,r.height,e,1536,2):t.image;s.drawImage(l,0,0,i,n)}',
+          'else if(r.primitive==="rect"){s.fillRect(0,0,i,n)}',
+          'else{s.translate(i/2,n/2),NE(s,r.primitive,i,n)}',
+          's.restore();',
+          '}}',
+        ].join(''),
+        patchedXf: 'i=(r.primitive&&r.primitive!=="rect")||SE(r,r.width,r.height)?lg(r,e,t):null;',
+      },
+      // Profile 1: beyond-simulator-web 1.1.0 play-renderer.js
       {
         twHead: 'function gw(i){let e=[],t=0,r=(n,o=null)=>{',
         twMask: 'if(s.mask){let d=s.mask,u=uw(d.matrix);e.push({id:c,parent:o,z:l,group:!1,kind:"image",primitive:d.primitive||"rect",imageColor:0,imageId:d.imageId,imageSource:d.imageSource,imageType:d.imageType,reverseMaskArea:d.reverseMaskArea,',

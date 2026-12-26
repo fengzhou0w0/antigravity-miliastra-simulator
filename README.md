@@ -4,12 +4,12 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3" height="20"></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22%2B-339933.svg" alt="Node.js 22+" height="20"></a>
   <a href="https://antigravity.google/"><img src="https://img.shields.io/badge/Antigravity-2.0%20Plugin-4F46E5.svg" alt="Antigravity 2.0 Plugin" height="20"></a>
-  <a href="./RUNTIME_LOCK.json"><img src="https://img.shields.io/badge/beyond--simulator-1.1.0-10B981.svg" alt="beyond-simulator 1.1.0" height="20"></a>
+  <a href="./RUNTIME_LOCK.json"><img src="https://img.shields.io/badge/beyond--simulator-1.1.1-10B981.svg" alt="beyond-simulator 1.1.1" height="20"></a>
 </p>
 
 面向《原神》千星奇域 **2D + Lua 游戏开发** 的 **Google Antigravity 2.0** 原生插件：把上游沙箱模拟器、七步 AI 制作工作流、图片编辑协作以及 `.gil` / `.gia` 无损双向工作台整合进一个开箱即用的侧栏插件（推荐配合知识库插件 `miliastra-toolbox` 使用）。
 
-> 基于 [duduk233/miliastra-beyond-simulator](https://github.com/duduk233/miliastra-beyond-simulator)（锁定 `beyond-simulator-mcp@1.1.0` / `beyond-simulator-web@1.1.0`，[上游更新日志](https://docs.qq.com/doc/DQ0N2dHpnSktIUmpu)）与 [duduk233/Miliastra-image-editor-webui](https://github.com/duduk233/Miliastra-image-editor-webui) 构建，遵循 **GNU GPL v3.0 or later** 协议开源。
+> 基于 [duduk233/miliastra-beyond-simulator](https://github.com/duduk233/miliastra-beyond-simulator)（锁定 `beyond-simulator-mcp@1.1.1` / `beyond-simulator-web@1.1.1`，[上游更新日志](https://docs.qq.com/doc/DQ0N2dHpnSktIUmpu)）与 [duduk233/Miliastra-image-editor-webui](https://github.com/duduk233/Miliastra-image-editor-webui) 构建，遵循 **GNU GPL v3.0 or later** 协议开源。
 
 ---
 
@@ -72,7 +72,7 @@
 
 ## 左右实时联动与防断连
 
-提供 `qxqy_live_control` 工具与 `/__qxqy_live/*` SSE 总线，让左侧 AI 可以直接操控右侧正在运行的模拟器会话：
+提供 `qxqy_live_control` 工具与 `/__qxqy_live/*` SSE 总线，让左侧 AI 可以直接操控右侧正在运行的模拟器会话（并支持零粘贴直读最新试玩/视频回放批注 `annotation_get`）：
 
 | 类别 | 可直接完成的操作 |
 | :--- | :--- |
@@ -128,7 +128,7 @@
 
 内置零依赖的 `lib/gil-parser/` 解析与无损补丁引擎，并在右侧面板提供统一的 **`app_gil_workbench`** 可视化工作台：
 
-- **`.gil → 模拟器`（提取与转换）**：按文件夹接入 `.gil` 并保留按目录历史记录；自动拆解 UI 功能单元、递归收集模板与 Lua `require` 依赖闭包；转换为上游 `1.1.0`（兼容 `1.0.x`）的 `serverLogic`、变量/信号与玩家人数配置，并默认开启鼠标交互支持一键试玩。
+- **`.gil → 模拟器`（提取与转换）**：按文件夹接入 `.gil` 并保留按目录历史记录；自动拆解 UI 功能单元、递归收集模板与 Lua `require` 依赖闭包；转换为上游 `1.1.1`（兼容 `1.0.x`）的 `serverLogic`、变量/信号与玩家人数配置，并默认开启鼠标交互支持一键试玩。
 - **`模拟器 → .gil`（无损回写与导出）**：采用「暂存并预览 UI 树 Diff → 确认导出新 `.gil`」两步流程，绝不覆写原文件；未改动顶层段字节级原样透传，兼容新版稀疏空白 `.gil` 自动补齐默认布局，发生 GUID 冲突时自动输出重映射账本并校准 Lua 引用。
 
 常用 CLI 命令：

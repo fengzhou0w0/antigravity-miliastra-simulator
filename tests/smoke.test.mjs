@@ -67,10 +67,10 @@ test('1. Plugin JSON manifests and SPDX/GPL-3.0 compliance files are valid', () 
     const parsed = JSON.parse(readFileSync(join(repoRoot, rel), 'utf8'));
     assert.ok(parsed && typeof parsed === 'object', `${rel} must be valid JSON`);
   }
-  assert.equal(satisfiesRange('1.1.0', '>=1.0.0 <2.0.0'), true);
+  assert.equal(satisfiesRange('1.1.1', '>=1.0.0 <2.0.0'), true);
   assert.equal(satisfiesRange('2.0.0', '>=1.0.0 <2.0.0'), false);
   const compatExact = checkRuntimeCompatibility(repoRoot, {
-    installedVersions: { 'beyond-simulator-mcp': '1.1.0', 'beyond-simulator-web': '1.1.0' },
+    installedVersions: { 'beyond-simulator-mcp': '1.1.1', 'beyond-simulator-web': '1.1.1' },
   });
   assert.equal(compatExact.ok, true);
   assert.equal(compatExact.warnings.length, 0);
@@ -484,7 +484,7 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.equal(status.structuredContent.pooledBackends.length, 2);
     assert.equal(status.structuredContent.activeHandles.length, 2);
     assert.ok(status.structuredContent.runtimeCompatibility, 'qxqy_workspace_status must report runtimeCompatibility');
-    assert.equal(status.structuredContent.runtimeCompatibility.packages['beyond-simulator-mcp'].lockedVersion, '1.1.0');
+    assert.equal(status.structuredContent.runtimeCompatibility.packages['beyond-simulator-mcp'].lockedVersion, '1.1.1');
 
     // End-to-end single-function UI draw (via upstream qxqy_studio_patch) -> direct qxqy_gil_inject_ui into a .gil -> new file!
     const minimalLayout = Buffer.concat([
@@ -1211,24 +1211,41 @@ test('12. Live bidirectional sidecar bus, SSE command broadcast, and qxqy_live_c
   }
 });
 
-test('13. Upstream 1.1.0 parity: changelog lock, mods apply cleanly, review shim guard & Gate B', async () => {
+test('13. Upstream 1.1.1 parity: changelog lock, zero-paste annotations, mods apply cleanly, review/video shim guard & Gate B', async () => {
   const lock = JSON.parse(readFileSync(join(repoRoot, 'RUNTIME_LOCK.json'), 'utf8'));
   assert.equal(lock.upstreamChangelogUrl, 'https://docs.qq.com/doc/DQ0N2dHpnSktIUmpu');
-  assert.equal(lock.packages['beyond-simulator-mcp'].version, '1.1.0');
-  assert.equal(lock.packages['beyond-simulator-web'].version, '1.1.0');
+  assert.equal(lock.packages['beyond-simulator-mcp'].version, '1.1.1');
+  assert.equal(lock.packages['beyond-simulator-web'].version, '1.1.1');
 
   const skillsLock = JSON.parse(readFileSync(join(repoRoot, 'skills', 'UPSTREAM_LOCK.json'), 'utf8'));
   assert.equal(skillsLock.changelogUrl, 'https://docs.qq.com/doc/DQ0N2dHpnSktIUmpu');
 
-  // Verify SESSION_SHIM_JS guards /editor/play?review=1#<reviewId> against sessionStorage pollution
+  // Verify SESSION_SHIM_JS guards both ?review=1 and ?video=1 against sessionStorage pollution
   const mainSrc = readFileSync(join(repoRoot, 'sidecars', 'web', 'main.mjs'), 'utf8');
-  assert.ok(mainSrc.includes("var isReviewMode = location.pathname === '/editor/play' && params.get('review') === '1';"));
+  assert.ok(mainSrc.includes("var isReviewMode = location.pathname === '/editor/play' && (params.get('review') === '1' || params.get('video') === '1');"));
+  assert.ok(mainSrc.includes("/__qxqy_live/annotation_event"), 'sidecar must expose annotation_event endpoint');
+  assert.ok(mainSrc.includes("/__qxqy_live/annotations"), 'sidecar must expose annotations endpoint');
+  assert.ok(mainSrc.includes("broadcastLiveEvent('annotation_updated'"), 'sidecar must broadcast annotation_updated SSE');
+  assert.ok(mainSrc.includes("reqPath === '/editor/api/review' || reqPath === '/editor/api/video'"), 'sidecar must intercept review and video API posts');
   assert.ok(mainSrc.includes('let ownsFixedPort = false;'), 'sidecar must guard proxyToken writes with ownsFixedPort');
   assert.ok(mainSrc.includes("req.method === 'OPTIONS' && reqPath === '/__qxqy_mods/toggle'"), 'sidecar must handle CORS preflight for mod toggle fallback');
 
-  // Verify studio-app-html.mjs keeps direct toggle fallback when host app_gil_workbench fails
+  // Verify tool-definitions exposes annotation_get in qxqy_live_control
+  const toolDefSrc = readFileSync(join(repoRoot, 'lib', 'router', 'tool-definitions.mjs'), 'utf8');
+  assert.ok(toolDefSrc.includes("'annotation_get'"), 'qxqy_live_control schema must include annotation_get');
+
+  // Verify studio-app-html.mjs keeps direct toggle fallback, removes sync button, moves ctx/guid buttons to inst-panel as normal buttons, and handles annotation_updated
   const studioHtmlSrc = readFileSync(join(repoRoot, 'lib', 'gil-workbench', 'studio-app-html.mjs'), 'utf8');
   assert.ok(studioHtmlSrc.includes("fetch(PROXY + '/__qxqy_mods/toggle'"), 'studio UI must retain direct mod toggle fallback');
+  assert.ok(!studioHtmlSrc.includes('id="btn-reload-editor"'), 'studio UI must remove redundant btn-reload-editor');
+  assert.ok(studioHtmlSrc.includes("es.addEventListener('annotation_updated'"), 'studio UI must listen for annotation_updated SSE');
+  const instPanelStart = studioHtmlSrc.indexOf('id="inst-panel"');
+  const instPanelEnd = studioHtmlSrc.indexOf('id="new-instance-bar"');
+  assert.ok(instPanelStart > 0 && instPanelEnd > instPanelStart, 'studio UI must contain #inst-panel before #new-instance-bar');
+  const instPanelHtml = studioHtmlSrc.slice(instPanelStart, instPanelEnd);
+  assert.ok(instPanelHtml.includes('id="btn-attach-ctx"'), 'btn-attach-ctx must live inside #inst-panel');
+  assert.ok(instPanelHtml.includes('id="btn-sync-guid"'), 'btn-sync-guid must live inside #inst-panel');
+  assert.ok(!instPanelHtml.includes('class="primary"'), 'btn-attach-ctx and btn-sync-guid must be normal buttons without primary class');
 
   // Verify Gate B blocks qxqy_studio_play_annotate during Steps 1-4
   const tmp = mkdtempSync(join(tmpdir(), 'qxqy-gate-b-annotate-'));
@@ -1252,7 +1269,7 @@ test('13. Upstream 1.1.0 parity: changelog lock, mods apply cleanly, review shim
     rmSync(tmp, { recursive: true, force: true });
   }
 
-  // Verify obsolete fix-sibling-order mod is removed and remaining 2 mods patch 1.1.0 cleanly
+  // Verify obsolete fix-sibling-order mod is removed and remaining 2 mods patch 1.1.1 cleanly
   assert.equal(existsSync(join(repoRoot, 'mods', 'fix-sibling-order.mod.mjs')), false, 'fix-sibling-order mod should be removed');
   const appData = process.env.APPDATA || '';
   const globalModules = appData ? join(appData, 'npm', 'node_modules') : '';
@@ -1261,16 +1278,16 @@ test('13. Upstream 1.1.0 parity: changelog lock, mods apply cleanly, review shim
   if (existsSync(webPkgPath) && existsSync(mcpPkgPath)) {
     const webVer = JSON.parse(readFileSync(webPkgPath, 'utf8')).version;
     const mcpVer = JSON.parse(readFileSync(mcpPkgPath, 'utf8')).version;
-    if (webVer === '1.1.0' && mcpVer === '1.1.0') {
+    if (webVer === '1.1.1' && mcpVer === '1.1.1') {
       const { default: maskFill } = await import('../mods/mask-enable-fill.mod.mjs');
       const { default: nonmaskR90 } = await import('../mods/nonmask-primitive-radial90.mod.mjs');
 
       const prPath = join(globalModules, 'beyond-simulator-web', 'dist', 'public', 'play-renderer.js');
       const prCode = readFileSync(prPath, 'utf8');
       const r1 = maskFill.apply(prCode);
-      assert.equal(r1.applied, true, 'mask-enable-fill must patch 1.1.0 play-renderer.js');
+      assert.equal(r1.applied, true, 'mask-enable-fill must patch 1.1.1 play-renderer.js');
       const r2 = nonmaskR90.apply(r1.code);
-      assert.equal(r2.applied, true, 'nonmask-primitive-radial90 must patch 1.1.0 play-renderer.js');
+      assert.equal(r2.applied, true, 'nonmask-primitive-radial90 must patch 1.1.1 play-renderer.js');
 
       const syntaxCheck = join(tmp, 'play-renderer-patched.mjs');
       mkdirSync(tmp, { recursive: true });

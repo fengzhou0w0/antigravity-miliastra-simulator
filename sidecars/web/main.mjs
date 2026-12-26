@@ -27,6 +27,9 @@ const activeEditorSessions = new Map(); // realWsPath -> { sessionId, mode, upda
 const sseClients = new Set(); // Set<ServerResponse>
 const clientLogs = []; // Ring buffer of browser runtime/console errors (max 200)
 const MAX_CLIENT_LOGS = 200;
+const liveAnnotations = []; // Ring buffer of intercepted review/video/clipboard annotations (max 30)
+const MAX_LIVE_ANNOTATIONS = 30;
+let nextAnnotationSeq = 1;
 const VALID_SESSION_ID_RE = /^[a-zA-Z0-9_-]{1,100}$/;
 let nextBackendPort = Number(process.env.QXQY_BACKEND_BASE_PORT || 4181);
 const SIDECAR_CSRF_TOKEN = randomBytes(16).toString('hex');
@@ -72,6 +75,61 @@ function pushClientLog(entry) {
   return item;
 }
 
+function summarizeAnnotation(entry) {
+  if (!entry) return null;
+  return {
+    id: entry.id,
+    ts: entry.ts,
+    workspace: entry.workspace,
+    kind: entry.kind,
+    op: entry.op,
+    reviewId: entry.reviewId,
+    videoId: entry.videoId,
+    at: entry.at,
+    revision: entry.revision,
+    count: entry.count,
+    previewText: entry.previewText,
+    url: entry.url,
+    sessionId: entry.sessionId,
+  };
+}
+
+function extractAnnotationPreview(annotations, fallback = '') {
+  if (Array.isArray(annotations) && annotations.length > 0) {
+    const texts = annotations
+      .map(a => String(a?.text || a?.note || a?.label || '').trim())
+      .filter(Boolean)
+      .slice(0, 3);
+    if (texts.length > 0) return texts.join(' | ').slice(0, 300);
+  }
+  return String(fallback || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+
+function recordLiveAnnotation(rawEntry = {}) {
+  const entry = {
+    id: `ann-${Date.now()}-${nextAnnotationSeq++}`,
+    ts: Date.now(),
+    workspace: String(rawEntry.workspace || resolveActiveInstanceWorkspace()),
+    kind: String(rawEntry.kind || 'review').slice(0, 32),
+    op: String(rawEntry.op || '').slice(0, 32),
+    reviewId: String(rawEntry.reviewId || '').slice(0, 128),
+    videoId: String(rawEntry.videoId || '').slice(0, 128),
+    at: rawEntry.at !== undefined && rawEntry.at !== null && Number.isFinite(Number(rawEntry.at)) ? Number(rawEntry.at) : null,
+    revision: rawEntry.revision !== undefined && rawEntry.revision !== null && Number.isFinite(Number(rawEntry.revision)) ? Number(rawEntry.revision) : null,
+    count: rawEntry.count !== undefined && rawEntry.count !== null && Number.isFinite(Number(rawEntry.count)) ? Number(rawEntry.count) : null,
+    previewText: String(rawEntry.previewText || '').slice(0, 400),
+    promptText: typeof rawEntry.promptText === 'string' ? rawEntry.promptText.slice(0, 200000) : '',
+    url: String(rawEntry.url || '').slice(0, 500),
+    sessionId: rawEntry.sessionId && VALID_SESSION_ID_RE.test(String(rawEntry.sessionId)) ? String(rawEntry.sessionId) : '',
+  };
+  liveAnnotations.push(entry);
+  if (liveAnnotations.length > MAX_LIVE_ANNOTATIONS) {
+    liveAnnotations.splice(0, liveAnnotations.length - MAX_LIVE_ANNOTATIONS);
+  }
+  broadcastLiveEvent('annotation_updated', summarizeAnnotation(entry));
+  return entry;
+}
+
 function broadcastLiveEvent(eventName, payload = {}) {
   const safeName = String(eventName || 'command').replace(/[^a-zA-Z0-9_.-]/g, '_');
   const frame = `event: ${safeName}\ndata: ${JSON.stringify(payload)}\n\n`;
@@ -111,7 +169,7 @@ const SESSION_SHIM_JS = `(function(){
     var VALID = /^[a-zA-Z0-9_-]{1,100}$/;
     var params = new URLSearchParams(location.search);
     var qsSid = params.get('sessionId');
-    var isReviewMode = location.pathname === '/editor/play' && params.get('review') === '1';
+    var isReviewMode = location.pathname === '/editor/play' && (params.get('review') === '1' || params.get('video') === '1');
     var stored = isReviewMode ? '' : ((qsSid && VALID.test(qsSid)) ? qsSid : sessionStorage.getItem(KEY));
     if (!isReviewMode) {
       if (qsSid && VALID.test(qsSid)) {
@@ -186,6 +244,29 @@ const SESSION_SHIM_JS = `(function(){
             sendClientLog('error', 'console.error', parts.join(' '), '');
           } catch {}
           return origConsoleError.apply(console, arguments);
+        };
+      }
+      if (location.pathname.indexOf('/editor/play') === 0 && navigator && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        var origWriteText = navigator.clipboard.writeText.bind(navigator.clipboard);
+        navigator.clipboard.writeText = function(text) {
+          try {
+            var s = typeof text === 'string' ? text : String(text || '');
+            if (s && (s.indexOf('qxqy-play-annotation-v1') !== -1 || s.indexOf('reviewId') !== -1 || s.indexOf('videoId') !== -1)) {
+              fetch('/__qxqy_live/annotation_event', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                  kind: 'clipboard_prompt',
+                  op: 'copy',
+                  promptText: s.slice(0, 200000),
+                  previewText: s.replace(/\\s+/g, ' ').trim().slice(0, 240),
+                  url: location.href,
+                  sessionId: sessionStorage.getItem(KEY) || stored || ''
+                })
+              }).catch(function(){});
+            }
+          } catch {}
+          return origWriteText(text);
         };
       }
       try {
@@ -811,6 +892,8 @@ function createProxyServer() {
             allSessions: Object.fromEntries(activeEditorSessions.entries()),
             sseClientCount: sseClients.size,
             clientLogCount: clientLogs.length,
+            annotationCount: liveAnnotations.length,
+            latestAnnotation: liveAnnotations.length > 0 ? summarizeAnnotation(liveAnnotations[liveAnnotations.length - 1]) : null,
             mods: modManager.getStatus(),
           },
           null,
@@ -882,6 +965,49 @@ function createProxyServer() {
         'access-control-allow-origin': '*',
       });
       res.end(JSON.stringify({ ok: true, count: slice.length, logs: slice }, null, 2));
+      return;
+    }
+
+    if (req.method === 'POST' && reqPath === '/__qxqy_live/annotation_event') {
+      try {
+        const raw = await readRequestBody(req, 512 * 1024);
+        const body = raw.length > 0 ? JSON.parse(raw.toString('utf8')) : {};
+        const saved = recordLiveAnnotation({
+          workspace: resolveActiveInstanceWorkspace(),
+          kind: body?.kind || 'clipboard_prompt',
+          op: body?.op || '',
+          reviewId: body?.reviewId || '',
+          videoId: body?.videoId || '',
+          at: body?.at ?? null,
+          revision: body?.revision ?? null,
+          count: body?.count ?? null,
+          previewText: body?.previewText || extractAnnotationPreview(body?.annotations, body?.promptText || ''),
+          promptText: typeof body?.promptText === 'string' ? body.promptText : '',
+          url: body?.url || '',
+          sessionId: body?.sessionId || '',
+        });
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(JSON.stringify({ ok: true, id: saved.id, count: liveAnnotations.length }));
+      } catch (err) {
+        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
+      }
+      return;
+    }
+
+    if (req.method === 'GET' && reqPath === '/__qxqy_live/annotations') {
+      const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+      const limit = Math.max(1, Math.min(MAX_LIVE_ANNOTATIONS, Number(urlObj.searchParams.get('limit')) || 20));
+      const clear = urlObj.searchParams.get('clear') === '1';
+      const slice = liveAnnotations.slice(-limit);
+      const latest = slice.length > 0 ? slice[slice.length - 1] : null;
+      if (clear) liveAnnotations.length = 0;
+      res.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+        'access-control-allow-origin': '*',
+      });
+      res.end(JSON.stringify({ ok: true, count: slice.length, latest, annotations: slice }, null, 2));
       return;
     }
 
@@ -1054,6 +1180,16 @@ function createProxyServer() {
       if (outHeaders.origin) outHeaders.origin = `http://${targetHost}`;
       if (outHeaders.referer) outHeaders.referer = `http://${targetHost}/editor`;
 
+      const isInterceptedAnnotationPost =
+        req.method === 'POST' && (reqPath === '/editor/api/review' || reqPath === '/editor/api/video');
+      let bufferedBody = null;
+      if (isInterceptedAnnotationPost) {
+        const limitBytes = reqPath === '/editor/api/video' ? 48 * 1024 * 1024 : 32 * 1024 * 1024;
+        bufferedBody = await readRequestBody(req, limitBytes);
+        outHeaders['content-length'] = String(bufferedBody.length);
+        delete outHeaders['transfer-encoding'];
+      }
+
       const upstreamReq = httpRequest(
         { host: '127.0.0.1', port: targetPort, method: req.method, path: req.url, headers: outHeaders },
         upstreamRes => {
@@ -1066,6 +1202,51 @@ function createProxyServer() {
               .replace(/frame-ancestors\s+[^;]+;?/gi, '');
           }
           delete cleanHeaders['x-frame-options'];
+
+          if (isInterceptedAnnotationPost) {
+            const respChunks = [];
+            upstreamRes.on('data', c => respChunks.push(c));
+            upstreamRes.on('end', () => {
+              const respBuf = Buffer.concat(respChunks);
+              const statusCode = upstreamRes.statusCode || 502;
+              res.writeHead(statusCode, cleanHeaders);
+              res.end(respBuf);
+              if (statusCode >= 200 && statusCode < 300) {
+                try {
+                  const reqJson = bufferedBody && bufferedBody.length > 0 ? JSON.parse(bufferedBody.toString('utf8')) : {};
+                  const respJson = respBuf.length > 0 ? JSON.parse(respBuf.toString('utf8')) : {};
+                  if (respJson && respJson.ok !== false) {
+                    const val = respJson.value && typeof respJson.value === 'object' ? respJson.value : {};
+                    if (reqPath === '/editor/api/review' && (reqJson.action === 'submit' || reqJson.action === 'show')) {
+                      recordLiveAnnotation({
+                        workspace: activeWs,
+                        kind: 'review',
+                        op: reqJson.action,
+                        reviewId: reqJson.reviewId || val.reviewId || '',
+                        revision: val.revision ?? reqJson.revision ?? null,
+                        count: Array.isArray(reqJson.annotations) ? reqJson.annotations.length : (val.count ?? null),
+                        previewText: extractAnnotationPreview(reqJson.annotations),
+                        sessionId: reqJson.sessionId || '',
+                      });
+                    } else if (reqPath === '/editor/api/video' && (reqJson.op === 'annotate' || reqJson.op === 'publish')) {
+                      recordLiveAnnotation({
+                        workspace: activeWs,
+                        kind: 'video',
+                        op: reqJson.op,
+                        videoId: reqJson.videoId || val.videoId || '',
+                        at: reqJson.at ?? null,
+                        revision: val.revision ?? reqJson.revision ?? null,
+                        count: Array.isArray(reqJson.annotations) ? reqJson.annotations.length : null,
+                        previewText: extractAnnotationPreview(reqJson.annotations),
+                        sessionId: reqJson.sessionId || '',
+                      });
+                    }
+                  }
+                } catch {}
+              }
+            });
+            return;
+          }
 
           const ct = String(cleanHeaders['content-type'] || '');
           if (shouldInjectHtml && ct.includes('text/html') && (upstreamRes.statusCode || 200) === 200) {

@@ -48,8 +48,11 @@ qxqy_studio_play { "action": "get", "args": { "inspect": true } }  ← 按需拉
 qxqy_studio_play { "action": "pointer", "args": { "type": "click", "x": 800, "y": 450 } }
 qxqy_studio_play_screenshot {}                    ← Host 按试玩页同一套 scene 树渲染当前试玩帧 PNG，无需打开试玩页
 qxqy_studio_play_screenshot { inspect: true }     ← 同一帧额外返回运行控件树和 captureId
-qxqy_studio_play_annotate { action: "show", captureId, annotations: [{type:"box",targetId:2,text:"检查标题"}] } ← 用同帧运行 id，向用户展示返回的 url
-qxqy_studio_play_annotate { action: "get", reviewId } ← 用户点击「更新批注」并在原对话发送回复后读取，核对 submitted 和 revision
+qxqy_studio_play_annotate { action: "show", captureId, annotations: [{type:"box",targetId:2,text:"检查标题"}] } ← 用同帧运行 id（0–100 条，空数组可请用户直接圈选），向用户展示返回的 url
+qxqy_studio_play_annotate { action: "get", reviewId, includeImage: true } ← 用户点击「更新批注」并在原对话发送回复后读取，核对 submitted 和 revision，可选带回合成批注图
+qxqy_studio_play { action: "video", args: { op: "export", case: savedCase, duration: 3, fps: 30, audio: true, wait: true } } ← 按游戏时间导出并等待就绪；也可在 manual 试玩中用 video 的 start/pause/resume/stop 选择片段
+qxqy_studio_play { action: "video", args: { op: "show", videoId } } ← 生成可批注视频链接（也可用 save 写工作区 WebM，或 status 查进度）；检查 warnings 与 assertFailures
+qxqy_studio_play { action: "video", args: { op: "get", videoId } } ← 读取时间点批注；用 frame + at（秒，可加 compact:true / includeImage:true）核对当时控件和操作，修复后可用 diff 对比前后两版视频
 qxqy_studio_play { "action": "stop", "args": {} }
 ```
 
@@ -205,7 +208,7 @@ qxqy_studio_play { "action": "serverSend", "args": { "target": "PlayerSelf", "na
 
 `logic.enabled: false` 可停用整份自动逻辑，`rules[].enabled: false` 可停用单条规则；默认均启用。配置保留并随 JSON 存档保存，下次试玩生效，不影响工具手动读写变量和发送信号。开关契约见 `server/README.md`「使用与停用」。
 
-约束：每会话最多一个试玩 Worker；单次操作默认 8 秒超时；`stop` 是唯一确定性回收方式；暂停（`pause`）后才能单帧调试（`step`）。
+约束：每会话最多一个试玩 Worker；单次操作默认 8 秒超时；`stop` 是唯一确定性回收方式；`manual` 时钟直接用 `step` 按帧/时间推进，网页 `realtime` 试玩暂停（`pause`）后在界面单帧调试。
 
 ## 工具速查
 
@@ -214,12 +217,13 @@ qxqy_studio_play { "action": "serverSend", "args": { "target": "PlayerSelf", "na
 | `qxqy_studio_get` | 读工程无损 JSON 快照 | 无参数；严格 JSON |
 | `qxqy_studio_patch` | 编辑工程，参数 `{ "op": { ... } }` | 带 `expectedRevision`；成功后 revision +1 |
 | `qxqy_studio_export` | 控件、脚本、服务端实体图和完整存档导出 | list → preview → export；服务端图按 entityType，客户端子树按 controlIds，path 不覆盖 |
-| `qxqy_studio_ui_screenshot` | 获取编辑器舞台 PNG | Host 根据 boxes 渲染；不需要打开模拟器标签；不含完整 DOM 工具栏 |
-| `qxqy_studio_play_screenshot` | 获取当前试玩 Runtime PNG | Host 根据 scene 渲染；需要已 start，不需要打开试玩页；传 `inspect:true` 同帧返回运行树；不推进 Runtime |
+| `qxqy_studio_ui_screenshot` | 获取编辑器舞台 PNG | Host 根据 boxes 渲染；不需要打开模拟器标签；坐标原点左下角 |
+| `qxqy_studio_play_screenshot` | 获取当前试玩 Runtime PNG | Host 根据 scene 渲染；需要已 start；传 `inspect:true` 同帧返回运行树与 `captureId`；图像左上角换算画布坐标用 `y = height - imageY` |
+| `qxqy_studio_play_annotate` | 双向截图批注（`show` / `get`） | 用 `captureId` 生成批注页链接（支持 0–100 条），用户更新后按 `reviewId`（可选 `includeImage:true`）回读精确位移与目标控件 |
 | `qxqy_studio_load` | 从会话工作区列出/拉取存档 | 不传 `path` 列出；传相对路径加载 |
-| `qxqy_studio_play` | 试玩控制，参数 `{ "action": "...", "args": {} }` | 见下 |
+| `qxqy_studio_play` | 试玩控制、录屏导出与视频批注，参数 `{ "action": "...", "args": {} }` | 见下 |
 
-play 动作：`start`（重建运行时；可带 `canvasId` 指定设备画布、`playerCount` 指定 1–16 人）、`device`（按 `args.canvasId` 切换设备画布并重建运行时）、`view`（按 `args.playerIndex` 切换当前玩家视角，不重建运行时）、`get`、`step`（`dt` 秒）、`pointer`（`type` = move/down/up/click，click = down+up；`x`/`y` 为当前画布像素）、`key`（按脚本注册监听的键名）、`click`（按控件名直接触发）、`pause`/`resume`、`stop`、`serverGet`/`serverSet`/`serverSend`、`history`/`saveCase`/`runCase`（可带 `canvasId` 钉住用例设备，可带 `playerCount`）。未 start 时 `pointer` / `key` / `click` 都会报 `play session has not started`。
+play 动作：`start`（重建运行时；可带 `canvasId` 指定设备画布、`playerCount` 指定 1–16 人）、`device`（按 `args.canvasId` 切换设备画布并重建运行时）、`fps`、`view`（按 `args.playerIndex` 切换当前玩家视角，不重建运行时）、`get`、`step`（`dt` 秒）、`pointer`（`type` = move/down/up/click；`x`/`y` 默认左下角原点，也可传 `origin:"top-left"` 按截图左上角坐标自动换算）、`key`（传 `key` 或 `typeName`）、`click`（按控件名直接触发）、`pause`/`resume`、`stop`、`serverGet`/`serverSet`/`serverSend`、`history`/`saveCase`/`runCase`（可带 `canvasId` 钉住用例设备，可带 `playerCount`）、`video`（`op`: `start/pause/resume/stop/export/status/save/show/frame/annotate/get/diff/cancel`，`stop/export/status` 支持 `wait:true` 免轮询等待编码完成）。未 start 时 `pointer` / `key` / `click` 都会报 `play session has not started`。
 
 常用 patch op：`select`（id）、`pick`（x/y 命中）、`setCanvas`（canvasId）、`addScript` / `updateScript` / `removeScript`（脚本由存档统一管理；服务端容器会被拒绝）、`setServerLogic`（规则定义）、`newAsset`（assetType）、`addTemplate`、`add`（parentId/kind/name）、`reparent`、`moveSibling`（direction=up/down）、`remove`、`set`（id/key/value）、`setControlGuid`（id/guid，改当前资产的控件索引，含服务端容器）、`acknowledgeControlGuidChanges`（changeIds，核验 Lua 同步后清理指定变更记录）、`replace`（project）。数据写操作必须带 `expectedRevision`。
 

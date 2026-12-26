@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
-  "lockedAt": "2026-12-20T00:00:00.000Z",
+  "lockedAt": "2026-12-26T00:00:00.000Z",
   "upstreamChangelogUrl": "https://docs.qq.com/doc/DQ0N2dHpnSktIUmpu",
   "notes": "Pinned upstream simulator runtime versions verified with antigravity-miliastra-simulator. Policy: when syncing upstream updates, align all downstream components (runtime lock, mods, router, hook gates, skills, save-bridge serverLogic, docs, and tests).",
   "packages": {
     "beyond-simulator-mcp": {
-      "version": "1.1.0",
+      "version": "1.1.1",
       "compatibleRange": ">=1.0.0 <2.0.0"
     },
     "beyond-simulator-web": {
-      "version": "1.1.0",
+      "version": "1.1.1",
       "compatibleRange": ">=1.0.0 <2.0.0"
     }
   }

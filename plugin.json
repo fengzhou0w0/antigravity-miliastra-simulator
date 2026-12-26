@@ -1,7 +1,7 @@
 {
   "name": "miliastra-simulator",
   "displayName": "Antigravity Miliastra Simulator（千星奇域 2D+Lua 游戏工作室）",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "原神千星奇域 2D+Lua 游戏全栈制作工作室：内置多工作区自动绑定的 beyond-simulator MCP 路由网关、右侧可视化编辑器面板、七步 TDD 工作流物理硬门禁、GUID 一键回传校准、实机 default_import_file 热更新与 2D 图元美术构建技能集。",
   "logo": "assets/logo.svg",
   "author": {

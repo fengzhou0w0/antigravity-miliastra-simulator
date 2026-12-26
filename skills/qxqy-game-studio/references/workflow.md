@@ -60,10 +60,12 @@ PREFLIGHT 只做盘点，不计入七步：
 
 时机：步骤 6 中 P0 用例通过之后、请用户试玩之前。子智能体有浏览器操作能力时，也可以在步骤 2 盲测 HTML。
 
+工作区有 `experience/试玩标准.md` 时，请几个人、问什么、怎样算过都按它执行；隔离声明、可用动作和推进时间仍按本节。没有这份文件时，只按本节做。
+
 交给子智能体一份玩家操作说明，只写下面这些内容。任务写成“请直接开始玩”，不提示玩法：
 
 - **入口**：MCP 下给同一进程内可用的 `handle`，没有时给存档路径，让它自己用 `qxqy_project_open` 打开；Harness 下给同一工作区中的存档。
-- **可用动作**：`qxqy_studio_play` 的 `start`、`pointer`、`key`、`step`，以及 `qxqy_studio_play_screenshot`。点击用 `pointer`，按截图上的像素坐标点。`click` 按控件名触发，玩家看不到控件名，所以禁止；`get`、`history`、`runCase`、`saveCase`、`server*`、`qxqy_studio_get`、读文件和读日志会暴露状态、控件名或源码，也一律禁止。
+- **可用动作**：`qxqy_studio_play` 的 `start`、`pointer`、`key`、`step`，以及 `qxqy_studio_play_screenshot`。点击用 `pointer`：注意千星画布坐标原点在**左下角**（`x` 向右、`y` 向上），把截图左上角像素坐标换算为 `y = height - imageY`（或在 `pointer` 的 `args` 中显式传 `origin: "top-left"`）。`click` 按控件名触发，玩家看不到控件名，所以禁止；`get`、`history`、`runCase`、`saveCase`、`server*`、`qxqy_studio_get`、读文件和读日志会暴露状态、控件名或源码，也一律禁止。
 - **推进时间**：以当前工具说明为准。MCP 试玩默认是 manual 时钟，不 `step` 时间就不走：`start` 时传 `canvasId: "mobile-16-9"`，之后每次 `step` 推进约 0.5 秒再截图，相当于慢放试玩。不要用 `realtime`：模型每次调用要好几秒，实时模式下来不及反应。
 - **要求**：至少玩到一次结算，并重开一次。结束时不要 `stop`，试玩记录留给主 Agent 保存。
 - **报告**：它认为目标是什么；第一次有效操作之前做过哪些尝试；哪里困惑或卡住；失败时是否明白原因；用自己的话描述感受（保留原话）；以及完整的工具调用清单。

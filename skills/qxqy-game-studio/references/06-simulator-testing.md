@@ -15,7 +15,9 @@
    |---|---|
    | 点击、按键、时间与用例断言 | `qxqy_studio_play` |
    | 静态布局截图 | `qxqy_studio_ui_screenshot` |
-   | 运行画面截图 | 先 `play start`，再 `qxqy_studio_play_screenshot` |
+   | 运行画面截图 | 先 `play start`，再 `qxqy_studio_play_screenshot`（注意千星坐标原点在左下角，`y = height - imageY`） |
+   | 动效/流程视频导出与时间点批注 | `qxqy_studio_play` 的 `action: "video"`（`export` 传 `wait: true`，`show` 生成审阅链接，`get / frame / diff` 回读批注与比对） |
+   | 关键帧双向批注 | `qxqy_studio_play_screenshot { inspect: true }` + `qxqy_studio_play_annotate` |
 
 3. 按五层证据检查布局与边界，并对照游戏卡片（见下文）。
 4. P0 用例通过后、请用户试玩前，做一次[子智能体盲测](workflow.md#盲测)。
@@ -48,7 +50,7 @@ HTML 展示不能替代本步骤的规则回归和画面检查。静态 UI 图�
 
 ### 观察试玩与反馈
 
-- 先保存工程，再请用户试玩：MCP 下用 `qxqy_preview_open` 打开 Web 存档预览（MCP 与 Web 是两个进程，不保存就看不到改动），Harness 下在内置编辑器中试玩。请用户观察试玩或盲玩，看目标是否易懂、失败是否公平、节奏是否合适。
+- 先保存工程，再请用户试玩：MCP 下用 `qxqy_preview_open` 打开 Web 存档预览（MCP 与 Web 是两个进程，不保存就看不到改动），Harness 下在内置编辑器中试玩。请用户观察试玩或盲玩，看目标是否易懂、失败是否公平、节奏是否合适；需要核对布局或动画时机时，可引导用户用试玩页「截图批注」或「录制 → 批注当前帧 → 复制回复」发回 `reviewId` / `videoId`，AI 直接按控件身份与局部坐标偏移精准修改。
 - 每轮只验证少量问题、只调少量变量，之后回归已稳定的规则。
 - 反馈分为 `bug / design / art-content / platform / not-now`。缺失的官方图片保留 `targetId`，列入真机检查；显示缺失框不能证明资源不可用。
 

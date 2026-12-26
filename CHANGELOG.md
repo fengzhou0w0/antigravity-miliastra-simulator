@@ -4,7 +4,12 @@
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-26
+
 ### 新增
+- **同步上游 `1.1.1` 运行时与技能**：将 `beyond-simulator-mcp`、`beyond-simulator-web` 与 `RUNTIME_LOCK.json` 升级至 `1.1.1`，并同步 `skills/` 至上游 `eb1cf19bbc`（支持试玩视频录制与回放时间点批注）。在 `SESSION_SHIM_JS` 中隔离 `/editor/play?video=1` 回放页，防止污染当前编辑器会话。
+- **适配 `1.1.1` 渲染器 Mod 锚点**：为 `mask-enable-fill`（`v1.3.0`）和 `nonmask-primitive-radial90`（`v1.2.0`）新增 `beyond-simulator-web@1.1.1` 压缩符号锚点，并保留 `1.1.0` 与 `1.0.x` 兼容。
+- **Sidecar 零粘贴批注拦截与 `annotation_get`**：反代层自动拦截 `POST /editor/api/review`、`POST /editor/api/video` 与试玩页剪贴板批注提示词，缓存至 `/__qxqy_live/annotations` 并广播 SSE `annotation_updated` 事件。右侧面板静默更新对话上下文，AI 可直接调用 `qxqy_live_control({ action: "annotation_get" })` 读取最新批注而无需用户手动粘贴。
 - **仓库维护约定（`AGENTS.md`）**：新增本仓库专属维护规则，明确上游同步下游全量对齐、自动部署推送流程，以及全中文精简变更日志规范。
 - **`.gil 工作台` 历史清空与详情行折叠**：在历史记录面板增加「清空」按键（`clear_history`），支持一键清空全部或当前目录操作历史且不删除磁盘文件；并在 `.gil 目录` 左侧新增折叠按钮，用于展开/收起关卡、控件、容器/模板等详情行，默认收起以节省空间。
 
@@ -15,8 +20,8 @@
 - **提升 `.gil 工作台` 下拉框与输入框对比度**：为 `select` / `input[type="text"]`（尤其是卡片内的目标 `.gil` 和当前存档下拉框）设置与背景区分明显的深灰底色、清晰边框、hover/focus 状态及深色 `option` 兜底，解决未选中时与黑色背景融为一体的问题。
 
 ### 调整
-- **移除右侧面板顶栏冗余的「🔄 同步」按钮（`lib/gil-workbench/studio-app-html.mjs`）**：由于 `qxqy_live_control` 与 SSE 通道已实现 AI 修改后自动刷新编辑器，移除顶栏手动同步按钮以精简工具栏，底层 `reload_editor` 事件与接口保持兼容。
-- **同步上游图片编辑器提交锁（`skills/UPSTREAM_LOCK.json`）**：将 `duduk233/Miliastra-image-editor-webui` 锁版本更新至 `88db7c3`（包含图片留白/切片对齐与画布批注相关提交），并复核 `beyond-simulator-mcp` / `beyond-simulator-web` 仍为 `1.1.0` 兼容无回归。
+- **精简右侧面板顶栏按钮（`lib/gil-workbench/studio-app-html.mjs`）**：移除顶栏冗余的「🔄 同步」按钮（底层 `reload_editor` 事件与接口保持兼容），并将「📎 附带对话」与「推送 GUID」改为普通次要按钮移至实例抽屉最右侧，让顶栏更聚焦于高频操作。
+- **同步上游图片编辑器提交锁（`skills/UPSTREAM_LOCK.json`）**：将 `duduk233/Miliastra-image-editor-webui` 锁版本更新至 `88db7c3`（包含图片留白/切片对齐与画布批注相关提交），并对齐 `rules/AGENTS.md`、`README.md` 与 `tests/smoke.test.mjs`。
 - **对齐上游 1.1.0 `mirrorCenter` 结构（`lib/gil-parser/save-bridge.mjs`）**：补齐 `notificationTemplates` 与 `notifications` 等完整五键默认结构，并同步更新 `README.md`、`RUNTIME_LOCK.json` 与对应测试断言。
 - **精简全部发行版说明（`CHANGELOG.md`、`docs/release-notes/*.md`）**：将 `v1.0.0`～`v1.5.0` 全部发行说明重写为简体中文并压缩到每条 1～3 句话，并同步更新了线上全部 13 个历史 GitHub Release 页面。
 - **优化 `README.md` 与发行标题**：主标题改为「反重力千星模拟器」，补充上游核心内容，将 7 个核心模块拆为独立 `##` 章节并按各自特点排版，最后参考上游风格重写分级文档树。
