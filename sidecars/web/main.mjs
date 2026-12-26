@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Antigravity Sidecar & Loopback Same-Origin CSP Proxy for beyond-simulator-web
-import { spawn, execFile } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
@@ -32,7 +32,9 @@ const MAX_LIVE_ANNOTATIONS = 30;
 let nextAnnotationSeq = 1;
 const VALID_SESSION_ID_RE = /^[a-zA-Z0-9_-]{1,100}$/;
 let nextBackendPort = Number(process.env.QXQY_BACKEND_BASE_PORT || 4181);
+const MAX_SSE_CLIENTS = 32;
 const SIDECAR_CSRF_TOKEN = randomBytes(16).toString('hex');
+const SIDECAR_DOWNLOAD_TOKEN = randomBytes(16).toString('hex');
 const WEB_IDLE_TTL_MS = 30 * 60 * 1000;
 let lastSessionPersistAt = 0;
 
@@ -379,7 +381,7 @@ const DOWNLOAD_SHIM_JS = `(function(){
               method: 'POST',
               headers: {
                 'content-type': 'application/json',
-                'x-qxqy-token': ${JSON.stringify(SIDECAR_CSRF_TOKEN)}
+                'x-qxqy-token': ${JSON.stringify(SIDECAR_DOWNLOAD_TOKEN)}
               },
               body: JSON.stringify({ filename: filename, base64: bufToBase64(ab) })
             });
@@ -508,6 +510,9 @@ function waitHealth(port, timeoutMs = 15000, proc = null) {
         else if (Date.now() < deadline) setTimeout(probe, 120);
         else finish(false);
       });
+      req.on('timeout', () => {
+        req.destroy(new Error('health probe timeout'));
+      });
       req.on('error', () => {
         if (settled) return;
         if (Date.now() < deadline) setTimeout(probe, 120);
@@ -567,7 +572,9 @@ function killWebProc(proc) {
 async function ensureWebBackendForWorkspace(realWs) {
   const existing = webInstances.get(realWs);
   if (existing) {
-    const alive = existing.proc && existing.proc.exitCode === null && !existing.proc.killed;
+    const alive = existing.proc === null
+      ? (!existing.ready && Boolean(existing.readyPromise))
+      : (existing.proc.exitCode === null && !existing.proc.killed);
     if (alive) {
       existing.lastUsedAt = Date.now();
       if (!existing.ready && existing.readyPromise) {
@@ -589,8 +596,15 @@ async function ensureWebBackendForWorkspace(realWs) {
 
   try {
     const port = await allocateFreePort();
+    if (webInstances.get(realWs) !== record) {
+      resolveReady(false);
+      throw new Error('Web backend startup superseded');
+    }
     record.port = port;
     const entry = resolveWebEntry();
+    if (entry.shell && /[&|<>^%\r\n]/.test(realWs)) {
+      throw new Error('Workspace path contains unsafe shell characters for .cmd fallback');
+    }
     const backendModCfg = entry.command === process.execPath ? getBackendModSpawnConfig(join(dataDir, 'mods-state.json')) : { nodeArgs: [], env: {} };
     const proc = spawn(
       entry.command,
@@ -696,14 +710,28 @@ async function resetWebBackendForWorkspace(targetWorkspace = null) {
   };
 }
 
+function isSameOriginLoopbackAssetRequest(req) {
+  const secFetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  if (secFetchSite && secFetchSite !== 'same-origin') return false;
+  const referer = String(req.headers.referer || '');
+  if (referer && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(referer)) return false;
+  return true;
+}
+
 function isAllowedLoopbackRequest(req) {
   const hostHeader = String(req.headers.host || '');
   if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/i.test(hostHeader)) return false;
-  if (req.method === 'POST' && req.headers.origin) {
-    const origin = String(req.headers.origin);
-    if (origin !== 'null' && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) {
-      return false;
+  const method = String(req.method || 'GET').toUpperCase();
+  if (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE') {
+    if (req.headers['x-qxqy-token'] === SIDECAR_CSRF_TOKEN) return true;
+    if (req.headers.origin) {
+      const origin = String(req.headers.origin);
+      if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) {
+        return false;
+      }
     }
+    const secFetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+    if (secFetchSite === 'cross-site') return false;
   }
   return true;
 }
@@ -775,6 +803,11 @@ function createProxyServer() {
 
     // Serve same-origin session sync shim JS (runs in <head> before editor.js / play.js)
     if (req.method === 'GET' && reqPath === '/__qxqy_session_shim.js') {
+      if (!isSameOriginLoopbackAssetRequest(req)) {
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Forbidden: cross-site shim access denied' }));
+        return;
+      }
       res.writeHead(200, {
         'content-type': 'application/javascript; charset=utf-8',
         'cache-control': 'no-store',
@@ -785,6 +818,11 @@ function createProxyServer() {
 
     // Serve same-origin download shim JS (satisfies upstream script-src 'self' CSP)
     if (req.method === 'GET' && reqPath === '/__qxqy_download_shim.js') {
+      if (!isSameOriginLoopbackAssetRequest(req)) {
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Forbidden: cross-site shim access denied' }));
+        return;
+      }
       res.writeHead(200, {
         'content-type': 'application/javascript; charset=utf-8',
         'cache-control': 'no-store',
@@ -851,11 +889,23 @@ function createProxyServer() {
 
     // Serve client-script mods from same-origin /__qxqy_mod/<id>.js
     if (req.method === 'GET' && reqPath.startsWith('/__qxqy_mod/') && reqPath.endsWith('.js')) {
-      const modId = decodeURIComponent(reqPath.slice('/__qxqy_mod/'.length, -'.js'.length));
+      let modId = '';
+      try {
+        modId = decodeURIComponent(reqPath.slice('/__qxqy_mod/'.length, -'.js'.length));
+      } catch {
+        res.writeHead(400, { 'content-type': 'application/javascript; charset=utf-8' });
+        res.end('/* qxqy-mod invalid encoding */');
+        return;
+      }
+      if (!/^[a-zA-Z0-9._-]{1,100}$/.test(modId)) {
+        res.writeHead(400, { 'content-type': 'application/javascript; charset=utf-8' });
+        res.end('/* qxqy-mod invalid id */');
+        return;
+      }
       const body = modManager.getClientScriptBody(modId);
       if (body === null) {
         res.writeHead(404, { 'content-type': 'application/javascript; charset=utf-8' });
-        res.end(`/* qxqy-mod not found or disabled: ${modId} */`);
+        res.end('/* qxqy-mod not found or disabled */');
         return;
       }
       res.writeHead(200, {
@@ -878,7 +928,6 @@ function createProxyServer() {
       res.writeHead(200, {
         'content-type': 'application/json; charset=utf-8',
         'cache-control': 'no-store',
-        'access-control-allow-origin': '*',
       });
       res.end(
         JSON.stringify(
@@ -904,14 +953,34 @@ function createProxyServer() {
     }
 
     if (req.method === 'GET' && reqPath === '/__qxqy_live/events') {
-      res.writeHead(200, {
+      const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
+      const secFetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+      const hasBrowserCrossOrigin = Boolean(req.headers.origin) || secFetchSite === 'cross-site';
+      const sseToken = urlObj.searchParams.get('token');
+      const sseHeaders = {
         'content-type': 'text/event-stream; charset=utf-8',
         'cache-control': 'no-cache, no-transform',
         connection: 'keep-alive',
-        'access-control-allow-origin': '*',
-      });
+      };
+      if (hasBrowserCrossOrigin) {
+        if (sseToken !== SIDECAR_CSRF_TOKEN) {
+          res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, error: 'Forbidden: invalid SSE token' }));
+          return;
+        }
+        sseHeaders['access-control-allow-origin'] = '*';
+      }
+      if (sseClients.size >= MAX_SSE_CLIENTS) {
+        res.writeHead(503, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Too many SSE clients' }));
+        return;
+      }
+      res.writeHead(200, sseHeaders);
       res.write(`event: hello\ndata: ${JSON.stringify({ ok: true, ts: Date.now() })}\n\n`);
       sseClients.add(res);
+      res.on('error', () => {
+        sseClients.delete(res);
+      });
       req.on('close', () => {
         sseClients.delete(res);
       });
@@ -957,12 +1026,16 @@ function createProxyServer() {
       const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
       const limit = Math.max(1, Math.min(200, Number(urlObj.searchParams.get('limit')) || 50));
       const clear = urlObj.searchParams.get('clear') === '1';
+      if (clear && req.headers['x-qxqy-token'] !== SIDECAR_CSRF_TOKEN) {
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Forbidden: invalid x-qxqy-token' }));
+        return;
+      }
       const slice = clientLogs.slice(-limit);
       if (clear) clientLogs.length = 0;
       res.writeHead(200, {
         'content-type': 'application/json; charset=utf-8',
         'cache-control': 'no-store',
-        'access-control-allow-origin': '*',
       });
       res.end(JSON.stringify({ ok: true, count: slice.length, logs: slice }, null, 2));
       return;
@@ -999,13 +1072,17 @@ function createProxyServer() {
       const urlObj = new URL(req.url || '/', 'http://127.0.0.1');
       const limit = Math.max(1, Math.min(MAX_LIVE_ANNOTATIONS, Number(urlObj.searchParams.get('limit')) || 20));
       const clear = urlObj.searchParams.get('clear') === '1';
+      if (clear && req.headers['x-qxqy-token'] !== SIDECAR_CSRF_TOKEN) {
+        res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Forbidden: invalid x-qxqy-token' }));
+        return;
+      }
       const slice = liveAnnotations.slice(-limit);
       const latest = slice.length > 0 ? slice[slice.length - 1] : null;
       if (clear) liveAnnotations.length = 0;
       res.writeHead(200, {
         'content-type': 'application/json; charset=utf-8',
         'cache-control': 'no-store',
-        'access-control-allow-origin': '*',
       });
       res.end(JSON.stringify({ ok: true, count: slice.length, latest, annotations: slice }, null, 2));
       return;
@@ -1119,7 +1196,8 @@ function createProxyServer() {
 
     // Receive blob/data downloads intercepted from sandboxed MCP App iframe and persist to <activeWorkspace>/exports/
     if (req.method === 'POST' && reqPath === '/__qxqy_proxy_save_download') {
-      if (req.headers['x-qxqy-token'] !== SIDECAR_CSRF_TOKEN) {
+      const dlToken = req.headers['x-qxqy-token'];
+      if (dlToken !== SIDECAR_DOWNLOAD_TOKEN && dlToken !== SIDECAR_CSRF_TOKEN) {
         res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: false, error: 'Forbidden: invalid x-qxqy-token' }));
         return;
@@ -1334,7 +1412,8 @@ function createProxyServer() {
       res.once('close', () => {
         if (!res.writableEnded) upstreamReq.destroy();
       });
-      req.pipe(upstreamReq);
+      if (bufferedBody !== null) upstreamReq.end(bufferedBody);
+      else req.pipe(upstreamReq);
     };
 
     try {
@@ -1365,6 +1444,9 @@ fixedServer.listen(fixedPort, '127.0.0.1', () => {
 const sidecarPort = Number(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || 0);
 if (sidecarPort > 0 && sidecarPort !== fixedPort) {
   const sidecarServer = createProxyServer();
+  sidecarServer.on('error', err => {
+    console.error('[qxqy-sidecar] sidecarServer error:', err?.message || err);
+  });
   sidecarServer.listen(sidecarPort, '127.0.0.1', () => {
     // Only the process that owns fixedPort (4173) may publish proxyToken
     if (ownsFixedPort) {
@@ -1388,9 +1470,11 @@ setInterval(() => {
 
 function cleanup() {
   for (const { proc } of webInstances.values()) {
-    if (!proc.pid) continue;
+    if (!proc?.pid) continue;
     if (process.platform === 'win32') {
-      execFile('taskkill.exe', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true }, () => {});
+      try {
+        execFileSync('taskkill.exe', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true, timeout: 3000 });
+      } catch {}
     } else {
       try { proc.kill('SIGTERM'); } catch {}
     }

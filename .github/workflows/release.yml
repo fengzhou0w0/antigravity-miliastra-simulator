@@ -66,7 +66,7 @@ jobs:
                 "npm run install:unix",
                 "```",
                 "",
-                "完整变更记录见 [CHANGELOG.md](./CHANGELOG.md)，第三方开源声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。",
+                `完整变更记录见 [CHANGELOG.md](https://github.com/${process.env.GITHUB_REPOSITORY}/blob/main/CHANGELOG.md)，第三方开源声明见 [THIRD_PARTY_NOTICES.md](https://github.com/${process.env.GITHUB_REPOSITORY}/blob/main/THIRD_PARTY_NOTICES.md)。`,
               ].join("\n");
               fs.writeFileSync("release-notes.md", body + "\n", "utf8");
             ' "$VER"

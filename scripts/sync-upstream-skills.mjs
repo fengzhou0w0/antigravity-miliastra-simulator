@@ -94,6 +94,8 @@ description: >-
   千星奇域 2D+Lua UI 模拟器操作手册：多工作区自动路由句柄 open/save、Authoring JSON 乐观锁 patch、manual 手动确定性时钟试玩与双截图、AI 双向原生试玩批注、部分组合与服务端实体节点图 GIA 导出、controlGuidChanges 索引校准及 default_import_file 实机脚本同步。
 ---
 
+`;
+  const adapterNote = `<!-- ANTIGRAVITY_SIM_ADAPTER -->
 > **Antigravity 动态路由适配提示**：
 > 1. 当前插件 \`miliastra-simulator\` 已通过 \`hooks.json\` 自动绑定当前活跃工作区，传工作区内相对路径即可。
 > 2. 首次访问存档调用 \`qxqy_project_open\` 获取带工作区命名空间的 \`handle\`（格式 \`ws-<hash>:project-<n>\`），后续所有工具均携带该 \`handle\`。
@@ -101,7 +103,15 @@ description: >-
 
 `;
   if (!simSkillRaw.startsWith('---')) {
-    simSkillRaw = frontmatter + simSkillRaw;
+    simSkillRaw = frontmatter + adapterNote + simSkillRaw;
+  } else if (!simSkillRaw.includes('<!-- ANTIGRAVITY_SIM_ADAPTER -->')) {
+    const fmEnd = simSkillRaw.indexOf('\n---', 3);
+    if (fmEnd !== -1) {
+      const insertPos = simSkillRaw.indexOf('\n', fmEnd + 4) + 1;
+      simSkillRaw = simSkillRaw.slice(0, insertPos) + '\n' + adapterNote + simSkillRaw.slice(insertPos);
+    } else {
+      simSkillRaw = adapterNote + simSkillRaw;
+    }
   }
   writeFileSync(join(simSkillDest, 'SKILL.md'), simSkillRaw, 'utf8');
 

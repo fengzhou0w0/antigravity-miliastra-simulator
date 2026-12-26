@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Antigravity Dynamic Multi-Workspace Stdio Router & MCP App for beyond-simulator-mcp
-import { spawn, execFile } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
@@ -27,6 +27,27 @@ const STUDIO_RESOURCE_URI = 'ui://miliastra-simulator/studio.html';
 const SUPPORTED_PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const IDLE_TTL_MS = 30 * 60 * 1000; // Reclaim idle workspace backends with no active handles after 30 min
 const RPC_TIMEOUT_MS = Math.max(5000, Number(process.env.QXQY_RPC_TIMEOUT_MS) || 60000);
+const MAX_STDIO_BUF_CHARS = 64 * 1024 * 1024;
+const PKG_VERSION = (() => {
+  try {
+    return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version || '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+})();
+
+function isSameFilePath(a, b) {
+  if (!a || !b) return false;
+  const norm = p => {
+    const abs = resolve(p);
+    let finalPath = abs;
+    if (existsSync(abs)) {
+      try { finalPath = realpathSync(abs); } catch {}
+    }
+    return process.platform === 'win32' ? finalPath.toLowerCase() : finalPath;
+  };
+  return norm(a) === norm(b);
+}
 
 function argValue(flag, fallback = '') {
   const idx = process.argv.indexOf(flag);
@@ -189,6 +210,9 @@ class BackendProcess {
     this.stderrTail = '';
 
     const entry = resolveBackendEntry();
+    if (entry.shell && (/[&|<>^%\r\n]/.test(workspace) || (webUrl && /[&|<>^%\r\n]/.test(webUrl)))) {
+      throw new Error('Workspace path or webUrl contains unsafe shell characters for .cmd fallback');
+    }
     const backendModCfg = entry.command === process.execPath ? getBackendModSpawnConfig() : { nodeArgs: [], env: {} };
     const args = [...backendModCfg.nodeArgs, ...entry.prefixArgs, '--workspace', workspace];
     if (webUrl) args.push('--web-url', webUrl);
@@ -210,6 +234,16 @@ class BackendProcess {
     this.child.stdout.setEncoding('utf8');
     this.child.stdout.on('data', chunk => {
       stdoutBuf += chunk;
+      if (stdoutBuf.length > MAX_STDIO_BUF_CHARS) {
+        stdoutBuf = '';
+        for (const [, pendingReq] of this.pending) {
+          if (pendingReq.timer) clearTimeout(pendingReq.timer);
+          pendingReq.reject(new Error('Backend stdout buffer exceeded 64MB limit'));
+        }
+        this.pending.clear();
+        this.kill();
+        return;
+      }
       let nl;
       while ((nl = stdoutBuf.indexOf('\n')) >= 0) {
         const line = stdoutBuf.slice(0, nl).trim();
@@ -235,13 +269,17 @@ class BackendProcess {
         pendingReq.reject(new Error(hint));
       }
       this.pending.clear();
-      backends.delete(this.wsKey);
+      if (backends.get(this.wsKey) === this) {
+        backends.delete(this.wsKey);
+      }
     });
 
     this.child.on('exit', code => {
-      backends.delete(this.wsKey);
-      for (const [h, info] of handleTable.entries()) {
-        if (info.wsKey === this.wsKey) handleTable.delete(h);
+      if (backends.get(this.wsKey) === this) {
+        backends.delete(this.wsKey);
+        for (const [h, info] of handleTable.entries()) {
+          if (info.wsKey === this.wsKey) handleTable.delete(h);
+        }
       }
       const detail = this.stderrTail.trim() ? ` | stderr: ${this.stderrTail.trim()}` : '';
       for (const [, pendingReq] of this.pending) {
@@ -257,7 +295,7 @@ class BackendProcess {
       this.readyPromise = this.request('initialize', {
         protocolVersion: negotiatedProtocol,
         capabilities: {},
-        clientInfo: { name: 'antigravity-miliastra-simulator-router', version: '1.4.2' },
+        clientInfo: { name: 'antigravity-miliastra-simulator-router', version: PKG_VERSION },
       })
         .then(res => {
           this.notify('notifications/initialized', {});
@@ -265,6 +303,9 @@ class BackendProcess {
         })
         .catch(err => {
           this.readyPromise = null;
+          if (backends.get(this.wsKey) === this) {
+            evictBackend(this.wsKey);
+          }
           throw err;
         });
     }
@@ -303,10 +344,16 @@ class BackendProcess {
     return Boolean(this.child && this.child.exitCode === null && !this.child.killed && this.child.stdin?.writable);
   }
 
-  kill() {
-    if (!this.child.pid) return;
+  kill(sync = false) {
+    if (!this.child?.pid) return;
     if (process.platform === 'win32') {
-      execFile('taskkill.exe', ['/PID', String(this.child.pid), '/T', '/F'], { windowsHide: true, timeout: 5000 }, () => {});
+      if (sync) {
+        try {
+          execFileSync('taskkill.exe', ['/PID', String(this.child.pid), '/T', '/F'], { windowsHide: true, timeout: 3000 });
+        } catch {}
+      } else {
+        execFile('taskkill.exe', ['/PID', String(this.child.pid), '/T', '/F'], { windowsHide: true, timeout: 5000 }, () => {});
+      }
     } else {
       try { this.child.kill('SIGTERM'); } catch {}
     }
@@ -396,10 +443,18 @@ function getActiveWorkspaceInfo() {
 
 function resolveHandleRoute(incomingHandle, info) {
   let route = handleTable.get(incomingHandle);
-  if (!route && incomingHandle.includes(':')) {
-    const [wsKey, rawHandle] = incomingHandle.split(':', 2);
-    const existing = backends.get(wsKey);
-    if (existing) route = { wsKey, rawHandle, workspace: existing.workspace };
+  if (!route && typeof incomingHandle === 'string' && incomingHandle.startsWith('ws-')) {
+    const colonIdx = incomingHandle.indexOf(':');
+    if (colonIdx > 0) {
+      const wsKey = incomingHandle.slice(0, colonIdx);
+      const rawHandle = incomingHandle.slice(colonIdx + 1);
+      const existing = backends.get(wsKey);
+      if (existing) {
+        route = { wsKey, rawHandle, workspace: existing.workspace };
+      } else {
+        throw new Error(`句柄 ${incomingHandle} 所属工作区后端已失效或不存在，请重新打开工程`);
+      }
+    }
   }
   if (!route) {
     route = { wsKey: wsKeyFor(info.workspace), rawHandle: incomingHandle, workspace: info.workspace };
@@ -446,7 +501,7 @@ async function handleRpc(req) {
         tools: { listChanged: false },
         resources: { listChanged: false },
       },
-      serverInfo: { name: 'miliastra-simulator-router', version: '1.4.2' },
+      serverInfo: { name: 'miliastra-simulator-router', version: PKG_VERSION },
       instructions:
         'Dynamic multi-workspace router for beyond-simulator-mcp. Automatically binds to the active Antigravity workspace via hooks.json. Handles are namespaced as ws-<hash>:project-<n>. Always call qxqy_project_save + qxqy_preview_open after patching to refresh the Web preview.',
     };
@@ -521,7 +576,9 @@ async function handleRpc(req) {
         if (!args.setWorkspace.trim()) {
           overrideWorkspace = '';
         } else {
-          if (!existsSync(args.setWorkspace)) throw new Error(`Directory does not exist: ${args.setWorkspace}`);
+          if (!existsSync(args.setWorkspace) || !statSync(args.setWorkspace).isDirectory()) {
+            throw new Error(`Directory does not exist or is not a directory: ${args.setWorkspace}`);
+          }
           overrideWorkspace = realpathSync(args.setWorkspace);
         }
       }
@@ -794,7 +851,7 @@ async function handleRpc(req) {
             : resolve(createBlank ? resolve(info.workspace, 'gil-exported') : info.workspace, args.outputGilPath))
         : defaultOut;
 
-      if (!createBlank && absOut === absTargetGil && !args.allowOverwrite) {
+      if (!createBlank && isSameFilePath(absOut, absTargetGil) && !args.allowOverwrite) {
         throw new Error(
           `Refusing to overwrite target .gil (${absTargetGil}) by default. Pass a distinct outputGilPath or set allowOverwrite: true.`
         );
@@ -819,7 +876,7 @@ async function handleRpc(req) {
       let ledgerPath = null;
       if (!args.dryRun) {
         mkdirSync(dirname(absOut), { recursive: true });
-        if (!createBlank && absOut === absTargetGil && existsSync(absTargetGil)) {
+        if (!createBlank && isSameFilePath(absOut, absTargetGil) && existsSync(absTargetGil)) {
           backupPath = `${absTargetGil}.bak.${Date.now()}`;
           writeFileSync(backupPath, origGilBuf);
         }
@@ -920,6 +977,11 @@ let inBuf = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', chunk => {
   inBuf += chunk;
+  if (inBuf.length > MAX_STDIO_BUF_CHARS) {
+    inBuf = '';
+    send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Input frame buffer exceeded 64MB limit' } });
+    return;
+  }
   let nl;
   while ((nl = inBuf.indexOf('\n')) >= 0) {
     const line = inBuf.slice(0, nl).trim();
@@ -939,13 +1001,17 @@ process.stdin.on('data', chunk => {
     if (req.id === undefined || req.id === null) continue;
     handleRpc(req).then(
       result => send({ jsonrpc: '2.0', id: req.id, result }),
-      err => send({ jsonrpc: '2.0', id: req.id, error: { code: err?.code || -32603, message: err?.message || String(err) } })
+      err => send({
+        jsonrpc: '2.0',
+        id: req.id,
+        error: { code: Number.isInteger(err?.code) ? err.code : -32603, message: err?.message || String(err) },
+      })
     );
   }
 });
 
 function shutdown() {
-  for (const b of backends.values()) b.kill();
+  for (const b of backends.values()) b.kill(true);
   backends.clear();
 }
 process.once('SIGINT', () => { shutdown(); process.exit(0); });

@@ -25,15 +25,18 @@ if (-not $SkipNpmInstall) {
     }
     Write-Host "==> [2/5] Installing pinned global runtime packages ($runtimeSpecs)..." -ForegroundColor Cyan
     npm install -g $runtimeSpecs.Split(' ')
+    if ($LASTEXITCODE -ne 0) { throw "Failed to install pinned global runtime packages ($runtimeSpecs)." }
 } else {
     Write-Host "==> [2/5] Skipping global npm install (-SkipNpmInstall)." -ForegroundColor Yellow
 }
 Write-Host "    Checking runtime compatibility against RUNTIME_LOCK.json..." -ForegroundColor Cyan
 node (Join-Path $RepoRoot "lib\runtime-lock.mjs") --check
+if ($LASTEXITCODE -ne 0) { throw "Runtime compatibility check failed." }
 
 if (-not $SkipUpstreamSync) {
     Write-Host "==> [3/5] Syncing upstream GPL-3.0 skills from duduk233..." -ForegroundColor Cyan
     node (Join-Path $RepoRoot "scripts\sync-upstream-skills.mjs")
+    if ($LASTEXITCODE -ne 0) { throw "Upstream skill sync failed." }
 } else {
     Write-Host "==> [3/5] Skipping upstream skill sync (-SkipUpstreamSync)." -ForegroundColor Yellow
 }

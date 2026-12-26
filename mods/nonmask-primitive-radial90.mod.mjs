@@ -45,7 +45,7 @@ export default {
       return { applied: false, code, reason: 'anchor_not_found' };
     }
 
-    let out = code.replace(p.anchor, p.patched);
+    let out = code.replace(p.anchor, () => p.patched);
     out = `/*__qxqy_mod:nonmask-primitive-radial90__*/\n${out}`;
     return { applied: true, code: out, reason: 'patched' };
   },

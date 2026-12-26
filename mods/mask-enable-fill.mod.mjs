@@ -144,14 +144,14 @@ export default {
     }
 
     let out = code
-      .replace(p.twHead, p.patchedTwHead)
-      .replace(p.twMask, p.patchedTwMask)
-      .replace(p.jv, p.patchedJv)
-      .replace(p.zv, p.patchedZv)
-      .replace(p.qv, p.patchedQv)
-      .replace(p.ew, p.patchedEw)
-      .replace(p.jfDraw, p.patchedJfDraw)
-      .replace(p.xf, p.patchedXf);
+      .replace(p.twHead, () => p.patchedTwHead)
+      .replace(p.twMask, () => p.patchedTwMask)
+      .replace(p.jv, () => p.patchedJv)
+      .replace(p.zv, () => p.patchedZv)
+      .replace(p.qv, () => p.patchedQv)
+      .replace(p.ew, () => p.patchedEw)
+      .replace(p.jfDraw, () => p.patchedJfDraw)
+      .replace(p.xf, () => p.patchedXf);
 
     out = `/*__qxqy_mod:mask-enable-fill__*/\n${out}`;
     return { applied: true, code: out, reason: 'patched' };

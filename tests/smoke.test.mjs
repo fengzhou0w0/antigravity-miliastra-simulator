@@ -567,7 +567,7 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.ok(existsSync(extRes.structuredContent.bridgePath));
 
     // Verify reset_instance resets write-back & export panel controls in studio-app-html
-    const studioHtml = renderStudioAppHtml({ proxyOrigin: 'http://127.0.0.1:4173' });
+    const studioHtml = renderStudioAppHtml('http://127.0.0.1:4173', 'tok');
     assert.ok(studioHtml.includes("injectOutName.value = ''"));
     assert.ok(studioHtml.includes("injectCalMode.value = 'safe'"));
     assert.ok(studioHtml.includes('chkForceGuid.checked = false'));
@@ -940,12 +940,15 @@ test('10. Mod manager runtime toggle, persistence, and studio UI Mod dropdown', 
 
     // Disable mod & verify persistence across fresh manager instance
     const offRes = mm1.setModEnabled('mask-enable-fill', false);
+    const offNonmask = mm1.setModEnabled('nonmask-primitive-radial90', false);
     assert.equal(offRes.ok, true);
     assert.equal(offRes.enabled, false);
+    assert.equal(offNonmask.ok, true);
     assert.equal(mm1.needsAssetTransform('/play-renderer.js'), true, 'needsAssetTransform must stay true for cache-busting');
     const skipped = mm1.applyAssetMods('/play-renderer.js', 'raw_code');
     assert.equal(skipped.code, 'raw_code');
     assert.deepEqual(skipped.appliedIds, []);
+    mm1.setModEnabled('nonmask-primitive-radial90', true);
 
     const mm2 = await createModManager({ stateFile });
     const maskMod2 = mm2.getStatus().mods.find(m => m.id === 'mask-enable-fill');
@@ -1347,6 +1350,320 @@ test('workbench clearTargetGil prevents auto-reselect and switches to create-new
     assert.ok(html.includes('clear_target'));
     assert.ok(html.includes('export_new_gil'));
     assert.ok(html.includes('一键导出全新 .gil'));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('14. Batch 1 review regressions: frame-guard PNG spill, app_gil_export_staged boundary, Hook gates A/B/D, and studio-app origin check', async () => {
+  const { guardMcpToolResult } = await import('../lib/router/frame-guard.mjs');
+  const { handleAppToolCall } = await import('../lib/router/app-handlers.mjs');
+  const tmp = mkdtempSync(join(tmpdir(), 'qxqy-batch1-'));
+  try {
+    const wsDir = join(tmp, 'ws');
+    const dataDir = join(tmp, 'data');
+    mkdirSync(wsDir, { recursive: true });
+    mkdirSync(dataDir, { recursive: true });
+
+    // (a) frame-guard spills oversized image responses instead of dropping PNGs
+    const fakePng = Buffer.alloc(1024 * 6, 0x89);
+    const bigRes = guardMcpToolResult(
+      'qxqy_live_control',
+      {
+        content: [
+          { type: 'text', text: JSON.stringify({ ok: true, action: 'play_screenshot', width: 1280, height: 720 }) },
+          { type: 'image', mimeType: 'image/png', data: fakePng.toString('base64') },
+        ],
+        structuredContent: { ok: true, action: 'play_screenshot', width: 1280, height: 720 },
+      },
+      wsDir,
+      { maxBytes: 4096 }
+    );
+    assert.ok(Buffer.byteLength(JSON.stringify(bigRes), 'utf8') <= 4096, 'guarded result must stay within maxBytes');
+    const parsedTrunc = JSON.parse(bigRes.content[0].text);
+    assert.equal(parsedTrunc._truncated, true);
+    assert.ok(parsedTrunc.imageFile, 'must persist imageFile when truncating');
+    assert.ok(existsSync(parsedTrunc.imageFile), 'spilled PNG must exist on disk');
+    assert.equal(readFileSync(parsedTrunc.imageFile).length, fakePng.length);
+
+    // (b) app_gil_export_staged blocks paths outside staged-gil/
+    const outsideGil = join(tmp, 'outside.gil');
+    writeFileSync(outsideGil, Buffer.from('not-staged'));
+    await assert.rejects(
+      () => handleAppToolCall(
+        'app_gil_export_staged',
+        { stagedGilPath: outsideGil, outputGilPath: join(wsDir, 'out.gil') },
+        {
+          dataDir,
+          getActiveWorkspaceInfo: () => ({ workspace: wsDir, source: 'test', raw: {} }),
+          getBackendForWorkspace: async () => { throw new Error('unused'); },
+          getProxyOrigin: () => 'http://127.0.0.1:4173',
+          normalizeRelativeArg: (_w, p) => p,
+          toolResult: x => ({ content: [{ type: 'text', text: JSON.stringify(x) }], structuredContent: x }),
+        }
+      ),
+      /staged-gil/i
+    );
+
+    // (c) studio-app-html checks ev.source and validates studioUrl origin
+    const html = renderStudioAppHtml('http://127.0.0.1:4173', 'secret-tok');
+    assert.ok(html.includes('if (ev.source !== window.parent) return;'), 'must verify postMessage source');
+    assert.ok(html.includes("u.origin !== proxyOrigin"), 'must verify studioUrl origin against PROXY');
+    assert.ok(html.includes("?token=' + encodeURIComponent(PROXY_TOKEN)"), 'EventSource must pass PROXY_TOKEN');
+
+    // (d) Hook gates A/B/D close bypasses for qxqy_live_control, app_gil_workbench, and spoofed mcp path
+    const hookEngine = join(repoRoot, 'scripts', 'qxqy-hook-engine.mjs');
+    const runHook = (payload) => {
+      const out = execFileSync(process.execPath, [hookEngine], {
+        input: JSON.stringify(payload),
+        env: { ...process.env, PLUGIN_DATA: dataDir },
+        encoding: 'utf8',
+      });
+      return JSON.parse(out);
+    };
+    mkdirSync(join(wsDir, 'docs'), { recursive: true });
+    writeFileSync(join(wsDir, 'docs', 'production-plan.md'), 'current_step: 2\nstatus: in_progress\n', 'utf8');
+    const gateBLive = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-b1',
+      workspacePaths: [wsDir],
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'miliastra-simulator', ToolName: 'qxqy_live_control', Arguments: { action: 'editor_patch' } } },
+    });
+    assert.equal(gateBLive.decision, 'deny', 'Gate B must block qxqy_live_control in Step 2');
+
+    const gateBDirectApp = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-b1',
+      workspacePaths: [wsDir],
+      toolCall: { name: 'mcp_miliastra-simulator_miliastra-simulator_app_gil_workbench', args: { action: 'inject_current' } },
+    });
+    assert.equal(gateBDirectApp.decision, 'deny', 'Gate B must block direct app_gil_workbench in Step 2');
+
+    writeFileSync(join(wsDir, 'docs', 'production-plan.md'), 'current_step: 7\nstatus: in_progress\n', 'utf8');
+    writeFileSync(join(wsDir, 'demo.save.json'), JSON.stringify({ controlGuidChanges: [{ oldId: 1, newId: 2 }] }), 'utf8');
+    const gateDLive = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-b1',
+      workspacePaths: [wsDir],
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'miliastra-simulator', ToolName: 'qxqy_live_control', Arguments: { action: 'gil_workbench', workbenchAction: 'export_new_gil' } } },
+    });
+    assert.equal(gateDLive.decision, 'deny', 'Gate D must block export_new_gil with pending controlGuidChanges');
+
+    const gateDApp = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'conv-b1',
+      workspacePaths: [wsDir],
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'miliastra-simulator', ToolName: 'app_gil_workbench', Arguments: { action: 'inject_current' } } },
+    });
+    assert.equal(gateDApp.decision, 'deny', 'Gate D must block app_gil_workbench inject_current with pending controlGuidChanges');
+
+    // Gate A spoofed /.gemini/antigravity/mcp/ subpath inside workspace
+    const spoofPath = join(wsDir, '.gemini', 'antigravity', 'mcp', 'secret.lua');
+    mkdirSync(join(wsDir, '.gemini', 'antigravity', 'mcp'), { recursive: true });
+    writeFileSync(spoofPath, 'print("secret")', 'utf8');
+    writeFileSync(
+      join(dataDir, 'blind_sessions.json'),
+      JSON.stringify({ 'blind-conv-1': { lockedAt: Date.now(), expiresAt: Date.now() + 60000 } }),
+      'utf8'
+    );
+    const gateASpoof = runHook({
+      hookEventName: 'PreToolUse',
+      conversationId: 'blind-conv-1',
+      workspacePaths: [wsDir],
+      toolCall: { name: 'read_file', args: { Path: spoofPath } },
+    });
+    assert.equal(gateASpoof.decision, 'deny', 'Gate A must deny spoofed /.gemini/antigravity/mcp/ path inside workspace');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('15. Batch 1 sidecar security & POST /editor/api/review forwarding end-to-end', async () => {
+  const { spawn } = await import('node:child_process');
+  const { createServer } = await import('node:http');
+  const tmp = mkdtempSync(join(tmpdir(), 'qxqy-sidecar-b1-'));
+  const dataDir = join(tmp, 'data');
+  const wsDir = join(tmp, 'ws');
+  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(wsDir, { recursive: true });
+
+  let sidecarProc = null;
+  try {
+    const proxyPort = await new Promise(r => {
+      const s = createServer();
+      s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); });
+    });
+
+    writeFileSync(
+      join(dataDir, 'workspaces.json'),
+      JSON.stringify({ activeWorkspace: wsDir }),
+      'utf8'
+    );
+
+    sidecarProc = spawn(process.execPath, [join(repoRoot, 'sidecars', 'web', 'main.mjs')], {
+      env: {
+        ...process.env,
+        PLUGIN_DATA: dataDir,
+        QXQY_DEFAULT_SCRATCH: wsDir,
+        QXQY_PROXY_PORT: String(proxyPort),
+      },
+      stdio: 'ignore',
+    });
+
+    const rawReq = (opts, body = null) => new Promise((resolveReq, rejectReq) => {
+      const req = httpRequest({ host: '127.0.0.1', port: proxyPort, timeout: 4000, ...opts }, res => {
+        let data = '';
+        res.setEncoding('utf8');
+        res.on('data', c => { data += c; });
+        res.on('end', () => resolveReq({ status: res.statusCode, headers: res.headers, body: data }));
+      });
+      req.on('timeout', () => req.destroy(new Error('timeout')));
+      req.on('error', rejectReq);
+      if (body !== null) req.end(body);
+      else req.end();
+    });
+    let token = '';
+    for (let i = 0; i < 40; i++) {
+      try {
+        const wsJson = JSON.parse(readFileSync(join(dataDir, 'workspaces.json'), 'utf8'));
+        if (wsJson.proxyToken) {
+          token = wsJson.proxyToken;
+          await rawReq({ path: '/__qxqy_live/status', method: 'GET' });
+          break;
+        }
+      } catch {}
+      await new Promise(r => setTimeout(r, 100));
+    }
+    assert.ok(token, 'sidecar must publish proxyToken');
+
+    // (a) download shim blocks cross-site load and does not leak management token
+    const shimCross = await rawReq({ path: '/__qxqy_download_shim.js', headers: { 'sec-fetch-site': 'cross-site' } });
+    assert.equal(shimCross.status, 403);
+    const shimOk = await rawReq({ path: '/__qxqy_download_shim.js', headers: { 'sec-fetch-site': 'same-origin' } });
+    assert.equal(shimOk.status, 200);
+    assert.ok(!shimOk.body.includes(token), 'download shim must never leak admin SIDECAR_CSRF_TOKEN');
+
+    // (b) /__qxqy_mod/<id>.js blocks invalid encoding & comment breakout
+    const modBadEnc = await rawReq({ path: '/__qxqy_mod/%E0%A4%A.js' });
+    assert.equal(modBadEnc.status, 400);
+    const modInject = await rawReq({ path: '/__qxqy_mod/a*alert(1)*.js' });
+    assert.equal(modInject.status, 400);
+    assert.ok(!modInject.body.includes('alert(1)'));
+
+    // (c) clear=1 requires admin token; status has no wildcard CORS
+    const statusRes = await rawReq({ path: '/__qxqy_live/status' });
+    assert.equal(statusRes.headers['access-control-allow-origin'], undefined);
+    const clearDenied = await rawReq({ path: '/__qxqy_live/client_logs?clear=1' });
+    assert.equal(clearDenied.status, 403);
+    const clearAllowed = await rawReq({ path: '/__qxqy_live/client_logs?clear=1', headers: { 'x-qxqy-token': token } });
+    assert.equal(clearAllowed.status, 200);
+
+    // (d) SSE blocks untrusted browser Origin without token, allows with token
+    const sseDenied = await rawReq({ path: '/__qxqy_live/events', headers: { origin: 'https://evil.example' } });
+    assert.equal(sseDenied.status, 403);
+    await new Promise((resolveSse, rejectSse) => {
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port: proxyPort,
+          path: `/__qxqy_live/events?token=${encodeURIComponent(token)}`,
+          headers: { origin: 'null' },
+        },
+        res => {
+          try {
+            assert.equal(res.statusCode, 200);
+            assert.equal(res.headers['access-control-allow-origin'], '*');
+            res.destroy();
+            resolveSse();
+          } catch (e) {
+            rejectSse(e);
+          }
+        }
+      );
+      req.on('error', rejectSse);
+      req.end();
+    });
+
+    // (e) POST /editor/api/review and /editor/api/video forward buffered JSON bodies without hanging
+    const reviewPayload = JSON.stringify({ action: 'submit', reviewId: 'rev-1', annotations: [{ text: 'fix btn' }] });
+    const revRes = await rawReq(
+      {
+        path: '/editor/api/review',
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(reviewPayload),
+        },
+      },
+      reviewPayload
+    );
+    const revJson = JSON.parse(revRes.body);
+    assert.ok(
+      revRes.status === 200 || (revRes.status === 400 && typeof revJson.error === 'string'),
+      `expected upstream JSON response (200 or 400 with error), got ${revRes.status}: ${revRes.body}`
+    );
+
+    const videoPayload = JSON.stringify({ op: 'get', videoId: 'vid-missing' });
+    const vidRes = await rawReq(
+      {
+        path: '/editor/api/video',
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(videoPayload),
+        },
+      },
+      videoPayload
+    );
+    const vidJson = JSON.parse(vidRes.body);
+    assert.ok(
+      vidRes.status === 200 || (vidRes.status === 400 && typeof vidJson.error === 'string'),
+      `expected upstream JSON response (200 or 400 with error), got ${vidRes.status}: ${vidRes.body}`
+    );
+  } finally {
+    if (sidecarProc) try { sidecarProc.kill(); } catch {}
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('16. Batch 2 regressions: oversized RPC error frame, script JSON XSS escaping, runtime-lock CLI casing & scanFilesByExt cap', async () => {
+  const { serializeSafeRpcMessage } = await import('../lib/router/frame-guard.mjs');
+  const { scanFilesByExt } = await import('../lib/gil-workbench/state.mjs');
+
+  // (a) serializeSafeRpcMessage preserves JSON-RPC error shape when oversized
+  const longErr = serializeSafeRpcMessage(
+    { jsonrpc: '2.0', id: 7, error: { code: -32000, message: 'E'.repeat(20000) } },
+    8192
+  );
+  const parsedErr = JSON.parse(longErr);
+  assert.equal(parsedErr.id, 7);
+  assert.equal(parsedErr.result, undefined, 'oversized error must never turn into result');
+  assert.equal(parsedErr.error?.code, -32000);
+  assert.ok(Buffer.byteLength(longErr, 'utf8') <= 8192);
+
+  // (b) renderStudioAppHtml escapes </script> sequences in inline PROXY / PROXY_TOKEN
+  const xssHtml = renderStudioAppHtml('http://127.0.0.1:4173', '</script><script>alert(1)</script>');
+  assert.ok(!xssHtml.includes('</script><script>alert(1)</script>'), 'must escape closing script tag in token');
+  assert.ok(xssHtml.includes('\\u003c/script\\u003e'), 'must emit unicode-escaped < and >');
+
+  // (c) runtime-lock.mjs CLI works even with lowercase drive letter on Windows
+  const lockPath = join(repoRoot, 'lib', 'runtime-lock.mjs');
+  const altLockPath = process.platform === 'win32'
+    ? lockPath[0].toLowerCase() + lockPath.slice(1)
+    : lockPath;
+  const specsOut = execFileSync(process.execPath, [altLockPath, '--specs'], { encoding: 'utf8' }).trim();
+  assert.ok(specsOut.includes('beyond-simulator-mcp@'), `expected specs output, got: ${specsOut}`);
+
+  // (d) scanFilesByExt enforces maxVisitedDirs cap
+  const tmp = mkdtempSync(join(tmpdir(), 'qxqy-scan-cap-'));
+  try {
+    for (let i = 0; i < 12; i++) {
+      const sub = join(tmp, `d${i}`);
+      mkdirSync(sub, { recursive: true });
+      writeFileSync(join(sub, 'a.gil'), 'x');
+    }
+    const capped = scanFilesByExt(tmp, n => n.endsWith('.gil'), 3, 120, 4);
+    assert.ok(capped.length <= 3, `expected <= 3 files when maxVisitedDirs=4 (root + 3 subdirs), got ${capped.length}`);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

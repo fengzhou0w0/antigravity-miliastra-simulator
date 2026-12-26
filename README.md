@@ -174,7 +174,7 @@ npm run install:win
 npm run install:unix
 ```
 
-安装完成后前往 `customization://miliastra-simulator` 启用插件，点击 `sidecar://miliastra-simulator/web/` 即可打开右侧模拟器面板。
+安装完成后前往 `customization://miliastra-simulator` 启用插件，在对话中调用 **`open_qxqy_studio`**（或在侧边栏菜单打开「千星模拟器」）即可打开右侧模拟器面板。
 
 > **遇到 `permission_denied: tool "..." is disabled`？** 前往 `customization://miliastra-simulator` 展开 MCP 工具开关，确认面板总入口 **`app_gil_workbench`** 以及需要的 `qxqy_*` 工具处于开启状态，重开面板即可。
 

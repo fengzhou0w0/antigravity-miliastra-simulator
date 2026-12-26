@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Antigravity Lifecycle Hook Engine: Real-time workspace sync + 5 configurable workflow hard gates
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
@@ -19,17 +20,24 @@ const SKIP_SCAN_DIRS = new Set([
 
 function atomicWriteJson(filePath, data) {
   const text = JSON.stringify(data, null, 2);
-  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}.${randomBytes(4).toString('hex')}`;
   writeFileSync(tmpPath, text, 'utf8');
-  for (let i = 0; i < 3; i++) {
-    try {
-      renameSync(tmpPath, filePath);
-      return;
-    } catch {
-      if (i === 2) {
-        writeFileSync(filePath, text, 'utf8');
-        try { rmSync(tmpPath, { force: true }); } catch {}
+  let renamed = false;
+  try {
+    for (let i = 0; i < 3; i++) {
+      try {
+        renameSync(tmpPath, filePath);
+        renamed = true;
+        return;
+      } catch {
+        if (i === 2) {
+          writeFileSync(filePath, text, 'utf8');
+        }
       }
+    }
+  } finally {
+    if (!renamed) {
+      try { rmSync(tmpPath, { force: true }); } catch {}
     }
   }
 }
@@ -119,7 +127,7 @@ function extractMcpCall(toolCall) {
     };
   }
   const directMatch = rawName.match(
-    /^mcp_([^_]+_[^_]+)_(qxqy_.+|get_node_info|rag_search|list_documents|get_document|list_client_documents|get_client_document|open_qxqy_studio)$/
+    /^mcp_([^_]+_[^_]+)_(qxqy_.+|app_gil_workbench|get_node_info|rag_search|list_documents|get_document|list_client_documents|get_client_document|open_qxqy_studio)$/
   );
   if (directMatch) {
     return { serverName: directMatch[1], toolName: directMatch[2], args: args || {} };
@@ -265,7 +273,11 @@ if (event === 'PreToolUse') {
 
     if (gates.gateA_blindPlaytest) {
       if (toolName === 'read_file') {
-        const toolArgs = toolCall.args && typeof toolCall.args === 'object' ? toolCall.args : {};
+        let toolArgs = toolCall.args ?? toolCall.arguments ?? {};
+        if (typeof toolArgs === 'string') {
+          try { toolArgs = JSON.parse(toolArgs); } catch { toolArgs = {}; }
+        }
+        if (!toolArgs || typeof toolArgs !== 'object') toolArgs = {};
         const rawTargetPath = String(
           toolArgs.Path ??
           toolArgs.path ??
@@ -281,10 +293,9 @@ if (event === 'PreToolUse') {
         const isWin = process.platform === 'win32';
         const inAllowedMcpDir = Boolean(
           normTarget && (
-            (isWin
+            isWin
               ? normTarget.toLowerCase().startsWith(allowedMcpRoot.toLowerCase() + '/')
-              : normTarget.startsWith(allowedMcpRoot + '/')) ||
-            normTarget.includes('/.gemini/antigravity/mcp/')
+              : normTarget.startsWith(allowedMcpRoot + '/')
           )
         );
         if (!inAllowedMcpDir) {
@@ -346,11 +357,16 @@ if (event === 'PreToolUse') {
   const simTools = new Set([
     'qxqy_project_open',
     'qxqy_project_save',
+    'qxqy_studio_load',
     'qxqy_studio_patch',
     'qxqy_studio_play',
+    'qxqy_studio_play_screenshot',
     'qxqy_studio_play_annotate',
     'qxqy_studio_export',
     'qxqy_studio_import',
+    'qxqy_live_control',
+    'app_gil_workbench',
+    'open_qxqy_studio',
     'qxqy_server_logic_get',
     'qxqy_server_logic_patch',
     'qxqy_server_logic_test',
@@ -391,10 +407,15 @@ if (event === 'PreToolUse') {
   const isSyncApply =
     mcp.toolName === 'qxqy_script_sync' && String(mcp.args?.action || '') === 'apply';
   const isGilInjectFromHandleOrSave =
-    mcp.toolName === 'qxqy_gil_inject_ui' &&
-    ((typeof mcp.args?.handle === 'string' && mcp.args.handle.trim().length > 0) ||
-      (typeof mcp.args?.savePath === 'string' && mcp.args.savePath.trim().length > 0) ||
-      (typeof mcp.args?.sourcePath === 'string' && mcp.args.sourcePath.trim().endsWith('.save.json')));
+    (mcp.toolName === 'qxqy_gil_inject_ui' &&
+      ((typeof mcp.args?.handle === 'string' && mcp.args.handle.trim().length > 0) ||
+        (typeof mcp.args?.savePath === 'string' && mcp.args.savePath.trim().length > 0) ||
+        (typeof mcp.args?.sourcePath === 'string' && mcp.args.sourcePath.trim().endsWith('.save.json')))) ||
+    (mcp.toolName === 'qxqy_live_control' &&
+      String(mcp.args?.action || '') === 'gil_workbench' &&
+      ['inject_current', 'export_new_gil'].includes(String(mcp.args?.workbenchAction || ''))) ||
+    (mcp.toolName === 'app_gil_workbench' &&
+      ['inject_current', 'export_new_gil'].includes(String(mcp.args?.action || '')));
   if (gates.gateD_requireGuidAckBeforeSync && (isSyncApply || isGilInjectFromHandleOrSave)) {
     const extraPaths = [mcp.args?.savePath, mcp.args?.sourcePath, mcp.args?.path];
     const pending = hasPendingGuidChanges(workspace, proj.saveFiles, extraPaths);

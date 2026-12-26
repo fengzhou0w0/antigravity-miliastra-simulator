@@ -53,7 +53,9 @@ async function loadEnabledBackendMods() {
       if (!def || def.type !== 'backend' || !def.id) continue;
       if (disabled.ids.has(def.id) || persistedDisabled.has(def.id)) continue;
       mods.push(def);
-    } catch {}
+    } catch (err) {
+      console.warn(`[qxqy-mod] failed to load backend mod ${file}:`, err?.message || err);
+    }
   }
   return mods;
 }
@@ -81,7 +83,9 @@ if (typeof moduleNs.registerHooks === 'function') {
               code = res.code;
               changed = true;
             }
-          } catch {}
+          } catch (err) {
+            console.warn(`[qxqy-mod] backend mod ${mod.id} apply failed on ${url}:`, err?.message || err);
+          }
         }
 
         return changed ? { ...result, source: code } : result;

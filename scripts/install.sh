@@ -20,8 +20,8 @@ if [ "${SKIP_NPM_INSTALL:-0}" != "1" ]; then
     exit 1
   fi
   echo "==> [2/5] Installing pinned global runtime packages ($RUNTIME_SPECS)..."
-  # shellcheck disable=SC2086
-  npm install -g $RUNTIME_SPECS
+  read -r -a SPECS_ARR <<< "$RUNTIME_SPECS"
+  npm install -g "${SPECS_ARR[@]}"
 fi
 echo "    Checking runtime compatibility against RUNTIME_LOCK.json..."
 node "$REPO_ROOT/lib/runtime-lock.mjs" --check

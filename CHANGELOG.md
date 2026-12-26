@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### 修复
+- **Sidecar 反代转发与跨站安全加固**：修复 `POST /editor/api/review` 与 `/editor/api/video` 拦截后未发送已缓冲请求体导致的挂起问题，并新增端到端转发测试。拆分独立的下载落盘 Token（与管理级 `SIDECAR_CSRF_TOKEN` 隔离），收紧 `isAllowedLoopbackRequest` 与敏感 GET/SSE 端点的 CORS/Token 校验，拦截跨站加载 shim 脚本与非法 `/__qxqy_mod/<id>.js` 路径，并修复并发启动竞态与 Windows 退出异步 `taskkill` 遗留僵尸进程问题。
+- **Router、帧守卫与门禁补漏**：`frame-guard.mjs` 超限截断时改为将 `type: "image"` 截图落盘至 `.qxqy-mcp-cache/` 避免静默丢图，并修复 `serializeSafeRpcMessage` 误将超长 `error` 帧改写为成功 `result` 的问题。`mcp-workspace-router.mjs` 统一 Windows 大小写不敏感覆写保护、补齐退出回调归属校验与 JSON-RPC 整数错误码，收紧 `app_gil_export_staged` 的 `staged-gil/` 目录边界；`qxqy-hook-engine.mjs` 补齐 `qxqy_live_control`、`app_gil_workbench` 等工具的 Gate A/B/D 拦截。
+- **`.gil`/`.gia` 解析器边界与垫片剥离一致性**：抽离共用的 `lua-compat-shim.mjs` 修复 `gia-bridge.mjs` 回写时漏剥对齐枚举与行内 `pcall` 垫片的问题；为 `.save.json` / `--patch-file` 脚本加载增加工作区边界沙箱（CLI 保留 `--allow-external-paths`）；收紧 `protobuf.mjs` varint 溢出与 `FIXED32`/`FIXED64` 长度校验，`verifyInjectedGil` 补检意外新增顶层字段，并将 `injectGiaFileIntoGil` 改为原子写盘。
+- **前端与跨平台脚本健壮性**：`studio-app-html.mjs` 增加 `postMessage` 来源、`studioUrl` 同源校验与内联脚本 JSON XSS 转义；`game-dir.mjs` 移除个人硬编码路径并支持识别国际服 `GenshinImpact.exe`；`runtime-lock.mjs` 修复 Windows 盘符大小写不一致时的 CLI 入口静默失效，`install.ps1` / `install.sh` 补齐退出码与数组引用校验。
+
+### 优化
+- **工作台扫描性能与原子写清理**：`lib/gil-workbench/state.mjs` 为 `scanFilesByExt` 增加遍历目录/条目上限，仅实时扫描当前活跃 `.gil` 目录以防大目录阻塞路由主线程，并优化临时文件随机后缀与 `finally` 清理。
+- **版本动态对齐与冗余清理**：路由与 MCP App 握手版本号改为动态读取 `package.json`（消除硬编码 `1.4.2`），对齐 `tool-definitions.mjs` schema 枚举，移除 `GEMINI_TASK.md` 过时交接文档与未使用死代码，修正 `README.md` 与 `release.yml` 链接。
+
 ### 新增
 - **游戏目录版本驱动的从零构建 `.gil`**：`lib/gil-parser` 新增 `game-dir.mjs`、`blank-skeleton-data.mjs` 与 `blank-gil.mjs`（并暴露 `create-blank` / `create-from-gia` CLI），自动读取本地原神 `config.ini` 的 `game_version` 写入 `f43`，默认按超限模式（16 人槽位与阵营关系）生成完整空白 `.gil` 并将 `.gia` 无损装配入包。
 - **工作台清除 `.gil` 挂载与一键新建导出**：左侧「可视化提取」新增「清除挂载」按钮（`clear_target`，带防回弹状态标记）；未挂载 `.gil` 时，右侧「回写与导出」自动切换为「一键导出全新 .gil」（`export_new_gil`），直接生成全新 `.gil` 到工作区 `gil-exported/`。

@@ -2372,3 +2372,86 @@ test('createGilFromGia builds a complete verified .gil from a .gia UI+script bun
   assert.equal(created.verification.ok, true);
   assert.equal(created.verification.danglingMountCount || 0, 0);
 });
+
+test('18. Batch 1 regressions: shared stripSimulatorLuaCompatShim, save path sandbox, varint/encodeField bounds & verifyInjectedGil new top field', async () => {
+  const { applySimulatorLuaCompatShim, stripSimulatorLuaCompatShim } = await import('../lib/gil-parser/lua-compat-shim.mjs');
+  const { loadSimulatorSavePatches } = await import('../lib/gil-parser/patch-loaders.mjs');
+  const { readVarint } = await import('../lib/gil-parser/protobuf.mjs');
+  const { verifyInjectedGil } = await import('../lib/gil-parser/gia-verify.mjs');
+
+  // (a) shared compat shim strips inline pcall & alignment enum markers identically
+  const origLua = 'if cond then ui.imageType = 1 end\nui.horizontalAlignment = 1\nui.verticalAlignment = 2\n';
+  const shimmed = applySimulatorLuaCompatShim(origLua);
+  assert.ok(shimmed.count >= 3);
+  assert.equal(stripSimulatorLuaCompatShim(shimmed.source), origLua);
+
+  // (b) loadSimulatorSavePatches rejects path traversal and absolute paths by default
+  const tmpDir = mkdtempSync(join(tmpdir(), 'qxqy-b1-save-'));
+  try {
+    const wsDir = join(tmpDir, 'ws');
+    const outsideFile = join(tmpDir, 'secret.lua');
+    mkdirSync(wsDir, { recursive: true });
+    writeFileSync(outsideFile, 'print("outside")', 'utf8');
+
+    const travSave = join(wsDir, 'trav.save.json');
+    writeFileSync(travSave, JSON.stringify({ assets: { scripts: [{ name: 'x.lua', path: '../secret.lua' }] } }), 'utf8');
+    assert.throws(() => loadSimulatorSavePatches(travSave, { workspaceDir: wsDir }), /Security rejection/i);
+
+    const absSave = join(wsDir, 'abs.save.json');
+    writeFileSync(absSave, JSON.stringify({ assets: { scripts: [{ name: 'x.lua', path: outsideFile }] } }), 'utf8');
+    assert.throws(() => loadSimulatorSavePatches(absSave, { workspaceDir: wsDir }), /Security rejection/i);
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // (c) readVarint rejects 11-byte overflow and >1 10th byte; encodeField rejects bad fieldNum / FIXED32 length
+  const overflow11 = Buffer.from([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01]);
+  assert.throws(() => readVarint(overflow11, 0), /overflow/i);
+  const overflow10 = Buffer.from([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x02]);
+  assert.throws(() => readVarint(overflow10, 0), /overflow/i);
+  assert.throws(() => encodeField(0, WIRE_TYPE.VARINT, 1), /Invalid protobuf field number/i);
+  assert.throws(() => encodeField(1, WIRE_TYPE.FIXED32, Buffer.alloc(3)), /Invalid FIXED32/i);
+  assert.throws(() => encodeField(1, WIRE_TYPE.FIXED64, Buffer.alloc(4)), /Invalid FIXED64/i);
+
+  // (d) verifyInjectedGil detects unexpected new top-level fields
+  const origBody = Buffer.concat([encodeField(1, WIRE_TYPE.VARINT, 100)]);
+  const patchedBody = Buffer.concat([
+    encodeField(1, WIRE_TYPE.VARINT, 100),
+    encodeField(99, WIRE_TYPE.VARINT, 1),
+  ]);
+  const origGil = wrapContainer(origBody, { kind: CONTAINER_KIND.GIL });
+  const patchedGil = wrapContainer(patchedBody, { kind: CONTAINER_KIND.GIL });
+  const ver = verifyInjectedGil(origGil, patchedGil);
+  assert.equal(ver.ok, false);
+  assert.ok(ver.errors.some(e => e.includes('f99')), 'must report unexpected new top-level field f99');
+});
+
+test('19. Batch 2 regressions: game-dir detects GenshinImpact.exe and rejects unrelated config.ini', async () => {
+  const { detectGenshinGameDir } = await import('../lib/gil-parser/game-dir.mjs');
+  const tmpDir = mkdtempSync(join(tmpdir(), 'qxqy-b2-gdir-'));
+  try {
+    const fakeIniDir = join(tmpDir, 'not-genshin');
+    mkdirSync(fakeIniDir, { recursive: true });
+    writeFileSync(join(fakeIniDir, 'config.ini'), '[foo]\nbar=1\n', 'utf8');
+    const prevQxqy = process.env.QXQY_GENSHIN_GAME_DIR;
+    const prevGenshin = process.env.GENSHIN_GAME_DIR;
+    process.env.QXQY_GENSHIN_GAME_DIR = fakeIniDir;
+    delete process.env.GENSHIN_GAME_DIR;
+    try {
+      const detected = detectGenshinGameDir(fakeIniDir);
+      assert.notEqual(detected, fakeIniDir, 'unrelated config.ini without game_version must be rejected');
+
+      const intlDir = join(tmpDir, 'intl-genshin');
+      mkdirSync(intlDir, { recursive: true });
+      writeFileSync(join(intlDir, 'GenshinImpact.exe'), 'mz');
+      assert.equal(detectGenshinGameDir(intlDir), intlDir, 'must recognize GenshinImpact.exe');
+    } finally {
+      if (prevQxqy === undefined) delete process.env.QXQY_GENSHIN_GAME_DIR;
+      else process.env.QXQY_GENSHIN_GAME_DIR = prevQxqy;
+      if (prevGenshin === undefined) delete process.env.GENSHIN_GAME_DIR;
+      else process.env.GENSHIN_GAME_DIR = prevGenshin;
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
