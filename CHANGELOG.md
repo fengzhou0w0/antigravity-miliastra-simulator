@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-26
+
 ### 修复
 - **Sidecar 反代转发与跨站安全加固**：修复 `POST /editor/api/review` 与 `/editor/api/video` 拦截后未发送已缓冲请求体导致的挂起问题，并新增端到端转发测试。拆分独立的下载落盘 Token（与管理级 `SIDECAR_CSRF_TOKEN` 隔离），收紧 `isAllowedLoopbackRequest` 与敏感 GET/SSE 端点的 CORS/Token 校验，拦截跨站加载 shim 脚本与非法 `/__qxqy_mod/<id>.js` 路径，并修复并发启动竞态与 Windows 退出异步 `taskkill` 遗留僵尸进程问题。
 - **Router、帧守卫与门禁补漏**：`frame-guard.mjs` 超限截断时改为将 `type: "image"` 截图落盘至 `.qxqy-mcp-cache/` 避免静默丢图，并修复 `serializeSafeRpcMessage` 误将超长 `error` 帧改写为成功 `result` 的问题。`mcp-workspace-router.mjs` 统一 Windows 大小写不敏感覆写保护、补齐退出回调归属校验与 JSON-RPC 整数错误码，收紧 `app_gil_export_staged` 的 `staged-gil/` 目录边界；`qxqy-hook-engine.mjs` 补齐 `qxqy_live_control`、`app_gil_workbench` 等工具的 Gate A/B/D 拦截。
