@@ -1,13 +1,28 @@
-# 反重力千星模拟器
+<h1 align="center">反重力千星模拟器</h1>
 
 <p>
+  <img align="left" src="./assets/logo.svg" width="112" height="112" alt="Antigravity Miliastra Simulator Logo">
+</p>
+
+<p>面向《原神》千星奇域 <strong>2D + Lua 游戏开发</strong> 的 <strong>Google Antigravity 2.0</strong> 原生插件：把上游沙箱模拟器、七步 AI 制作工作流、图片编辑协作以及 <code>.gil</code> / <code>.gia</code> 无损双向工作台整合进一个开箱即用的侧栏插件。</p>
+
+<p>一键安装时会自动一并部署伴生知识库插件 <a href="https://github.com/fengzhou0w0/antigravity-miliastra-toolbox">antigravity-miliastra-toolbox</a>，开箱即享完整开发体验。</p>
+
+<br clear="left" />
+
+<p align="center">
+  <a href="./docs/architecture.md">系统架构</a> |
+  <a href="./rules/AGENTS.md">工作流规则</a> |
+  <a href="https://github.com/fengzhou0w0/antigravity-miliastra-toolbox">伴生知识库插件</a> |
+  <a href="https://github.com/fengzhou0w0/antigravity-miliastra-simulator/releases">GitHub Releases</a>
+</p>
+
+<p align="center">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3" height="20"></a>
   <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22%2B-339933.svg" alt="Node.js 22+" height="20"></a>
   <a href="https://antigravity.google/"><img src="https://img.shields.io/badge/Antigravity-2.0%20Plugin-4F46E5.svg" alt="Antigravity 2.0 Plugin" height="20"></a>
   <a href="./RUNTIME_LOCK.json"><img src="https://img.shields.io/badge/beyond--simulator-1.1.1-10B981.svg" alt="beyond-simulator 1.1.1" height="20"></a>
 </p>
-
-面向《原神》千星奇域 **2D + Lua 游戏开发** 的 **Google Antigravity 2.0** 原生插件：把上游沙箱模拟器、七步 AI 制作工作流、图片编辑协作以及 `.gil` / `.gia` 无损双向工作台整合进一个开箱即用的侧栏插件（一键安装时会自动一并部署伴生知识库插件 [antigravity-miliastra-toolbox](https://github.com/fengzhou0w0/antigravity-miliastra-toolbox)）。
 
 > 基于 [duduk233/miliastra-beyond-simulator](https://github.com/duduk233/miliastra-beyond-simulator)（锁定 `beyond-simulator-mcp@1.1.1` / `beyond-simulator-web@1.1.1`，[上游更新日志](https://docs.qq.com/doc/DQ0N2dHpnSktIUmpu)）与 [duduk233/Miliastra-image-editor-webui](https://github.com/duduk233/Miliastra-image-editor-webui) 构建，遵循 **GNU GPL v3.0 or later** 协议开源。
 

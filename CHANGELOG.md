@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 优化
+- **美化 `README.md` 顶部排版**：将 `assets/logo.svg` 图标嵌入 `README.md` 头部，采用居中标题、左图右文简介、居中快捷链接与徽章栏布局。
+
 ### 新增
 - **安装脚本默认联动部署 `antigravity-miliastra-toolbox`**：`scripts/install.ps1` 与 `scripts/install.sh` 现在会自动安装伴生知识库插件（优先使用同级本地目录，找不到时浅克隆远端仓库，失败仅告警不中断），同时提供 `-SkipToolbox` / `SKIP_TOOLBOX=1` 跳过开关。
 - **补充伴生插件仓库链接**：在 `README.md` 简介与快速安装说明中补上 `https://github.com/fengzhou0w0/antigravity-miliastra-toolbox` 链接及联动安装提示。
