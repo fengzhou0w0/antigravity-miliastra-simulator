@@ -1,14 +1,16 @@
 <h1 align="center">反重力千星模拟器</h1>
 
-<p>
-  <img align="left" src="./assets/logo.svg" width="112" height="112" alt="Antigravity Miliastra Simulator Logo">
-</p>
-
-<p>面向《原神》千星奇域 <strong>2D + Lua 游戏开发</strong> 的 <strong>Google Antigravity 2.0</strong> 原生插件：把上游沙箱模拟器、七步 AI 制作工作流、图片编辑协作以及 <code>.gil</code> / <code>.gia</code> 无损双向工作台整合进一个开箱即用的侧栏插件。</p>
-
-<p>一键安装时会自动一并部署伴生知识库插件 <a href="https://github.com/fengzhou0w0/antigravity-miliastra-toolbox">antigravity-miliastra-toolbox</a>，开箱即享完整开发体验。</p>
-
-<br clear="left" />
+<table>
+  <tr>
+    <td width="136" align="center" valign="middle">
+      <img src="./assets/logo.svg" width="112" height="112" alt="Antigravity Miliastra Simulator Logo">
+    </td>
+    <td valign="middle">
+      <p>面向《原神》千星奇域 <strong>2D + Lua 游戏开发</strong> 的 <strong>Google Antigravity 2.0</strong> 原生插件：把上游沙箱模拟器、七步 AI 制作工作流、图片编辑协作以及 <code>.gil</code> / <code>.gia</code> 无损双向工作台整合进一个开箱即用的侧栏插件。</p>
+      <p>一键安装时会自动一并部署伴生知识库插件 <a href="https://github.com/fengzhou0w0/antigravity-miliastra-toolbox">antigravity-miliastra-toolbox</a>，开箱即享完整开发体验。</p>
+    </td>
+  </tr>
+</table>
 
 <p align="center">
   <a href="./docs/architecture.md">系统架构</a> |
