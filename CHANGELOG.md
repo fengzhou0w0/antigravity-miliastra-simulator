@@ -15,6 +15,7 @@
 - **提升 `.gil 工作台` 下拉框与输入框对比度**：为 `select` / `input[type="text"]`（尤其是卡片内的目标 `.gil` 和当前存档下拉框）设置与背景区分明显的深灰底色、清晰边框、hover/focus 状态及深色 `option` 兜底，解决未选中时与黑色背景融为一体的问题。
 
 ### 调整
+- **移除右侧面板顶栏冗余的「🔄 同步」按钮（`lib/gil-workbench/studio-app-html.mjs`）**：由于 `qxqy_live_control` 与 SSE 通道已实现 AI 修改后自动刷新编辑器，移除顶栏手动同步按钮以精简工具栏，底层 `reload_editor` 事件与接口保持兼容。
 - **同步上游图片编辑器提交锁（`skills/UPSTREAM_LOCK.json`）**：将 `duduk233/Miliastra-image-editor-webui` 锁版本更新至 `88db7c3`（包含图片留白/切片对齐与画布批注相关提交），并复核 `beyond-simulator-mcp` / `beyond-simulator-web` 仍为 `1.1.0` 兼容无回归。
 - **对齐上游 1.1.0 `mirrorCenter` 结构（`lib/gil-parser/save-bridge.mjs`）**：补齐 `notificationTemplates` 与 `notifications` 等完整五键默认结构，并同步更新 `README.md`、`RUNTIME_LOCK.json` 与对应测试断言。
 - **精简全部发行版说明（`CHANGELOG.md`、`docs/release-notes/*.md`）**：将 `v1.0.0`～`v1.5.0` 全部发行说明重写为简体中文并压缩到每条 1～3 句话，并同步更新了线上全部 13 个历史 GitHub Release 页面。
