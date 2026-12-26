@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### 新增
+- **游戏目录版本驱动的从零构建 `.gil`**：`lib/gil-parser` 新增 `game-dir.mjs`、`blank-skeleton-data.mjs` 与 `blank-gil.mjs`（并暴露 `create-blank` / `create-from-gia` CLI），自动读取本地原神 `config.ini` 的 `game_version` 写入 `f43`，默认按超限模式（16 人槽位与阵营关系）生成完整空白 `.gil` 并将 `.gia` 无损装配入包。
+- **工作台清除 `.gil` 挂载与一键新建导出**：左侧「可视化提取」新增「清除挂载」按钮（`clear_target`，带防回弹状态标记）；未挂载 `.gil` 时，右侧「回写与导出」自动切换为「一键导出全新 .gil」（`export_new_gil`），直接生成全新 `.gil` 到工作区 `gil-exported/`。
+- **AI 工具链支持从零导出 `.gil`**：`qxqy_gil_inject_ui` 的 `targetGilPath` 改为可选并新增 `createBlank` / `blankMode` / `levelName` / `gameDir` / `gameVersion`，`qxqy_live_control` 的 `gil_workbench` 同步支持 `clear_target` 与 `export_new_gil`。
+
 ## [1.6.1] - 2026-12-26
 
 ### 新增

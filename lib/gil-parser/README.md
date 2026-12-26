@@ -92,6 +92,12 @@ npm run gil-parse -- inject-ui ./stage.gil --gia ./reexported.gia --bridge ./ext
 
 # 14. 只读解析目标 .gil 服务端变量、信号、本地化 Key 与全局音效，并导出 JSON 与 Lua 参考模板
 npm run gil-parse -- readonly-context ./stage.gil --out ./stage.readonly-context.json --lua-out ./stage-ref.lua
+
+# 15. 自动读取本地原神 config.ini 版本并从零构建空白 .gil（默认超限模式 16 人槽位）
+npm run gil-parse -- create-blank --out ./blank.gil --mode overlimit --name "新建奇域"
+
+# 16. 从标准 .gia 直接构建全新的 .gil 存档
+npm run gil-parse -- create-from-gia --gia ./ui.gia --out ./new-stage.gil --mode overlimit --name "新建奇域"
 ```
 
 ---

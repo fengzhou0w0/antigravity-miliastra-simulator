@@ -16,6 +16,7 @@ import {
   auditGilLuaReferences,
   auditLuaAgainstReadonlyContext,
   applySimulatorLuaCompatShim,
+  buildBlankGil,
   buildGiaFromGilUnits,
   buildGuidRemapLedger,
   buildServerLogicFromGilContext,
@@ -24,6 +25,7 @@ import {
   catalogGilUiUnits,
   computeGilUiInjectDiff,
   convertGiaToSimulatorSave,
+  createGilFromGia,
   encodeField,
   encodePackedVarints,
   exportGilReadonlyContext,
@@ -45,6 +47,7 @@ import {
   parseRawF9,
   patchGil,
   patchGilFile,
+  readGenshinVersionInfo,
   resolveScriptRequireClosure,
   resolveUnitDependencyClosure,
   stripSimulatorLuaCompatShim,
@@ -2272,4 +2275,100 @@ test('17. v1.4.2 review regressions: auditGilLuaReferences reads assets.scripts 
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('readGenshinVersionInfo reads config.ini and falls back cleanly', () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), 'qxqy-gamedir-'));
+  try {
+    const fakeGameDir = join(tmpDir, 'Genshin Impact Game');
+    mkdirSync(fakeGameDir, { recursive: true });
+    writeFileSync(
+      join(fakeGameDir, 'config.ini'),
+      '[General]\ngame_version=7.4.0\nwpf_version=7.4.0.12345678\n',
+      'utf8'
+    );
+    const info = readGenshinVersionInfo(fakeGameDir);
+    assert.equal(info.found, true);
+    assert.equal(info.gameVersion, '7.4.0');
+    assert.equal(info.wpfVersion, '7.4.0.12345678');
+    assert.equal(info.versionSource, 'genshin-config-ini');
+
+    const prevQxqy = process.env.QXQY_GENSHIN_GAME_DIR;
+    const prevGenshin = process.env.GENSHIN_GAME_DIR;
+    process.env.QXQY_GENSHIN_GAME_DIR = join(tmpDir, 'non-existent');
+    delete process.env.GENSHIN_GAME_DIR;
+    try {
+      const fallback = readGenshinVersionInfo(join(tmpDir, 'also-missing'));
+      assert.ok(fallback.gameVersion);
+      assert.ok(['genshin-config-ini', 'default-fallback'].includes(fallback.versionSource));
+    } finally {
+      if (prevQxqy === undefined) delete process.env.QXQY_GENSHIN_GAME_DIR;
+      else process.env.QXQY_GENSHIN_GAME_DIR = prevQxqy;
+      if (prevGenshin !== undefined) process.env.GENSHIN_GAME_DIR = prevGenshin;
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('buildBlankGil generates valid overlimit (16-slot) and classic (8-slot) blank archives', () => {
+  const overlimit = buildBlankGil({
+    gameVersion: '7.3.0',
+    mode: 'overlimit',
+    levelName: '测试空白关卡',
+    stageId: 0x40001234,
+    timestamp: 1766700000,
+  });
+  assert.equal(overlimit.metadata.mode, 'overlimit');
+  assert.equal(overlimit.metadata.gameVersion, '7.3.0');
+  assert.equal(overlimit.metadata.playerSlotCount, 16);
+  const parsedOl = parseGil(overlimit.buffer);
+  assert.equal(parsedOl.levelName, '测试空白关卡');
+  assert.equal(parsedOl.stageId, 0x40001234);
+  assert.equal(parsedOl.schemaVersion, 5);
+  assert.equal(parsedOl.scripts.length, 0);
+  assert.equal(parsedOl.ui.widgets.length, 20);
+
+  const olBody = unwrapContainer(overlimit.buffer).body;
+  const olFields = parseProtobuf(olBody);
+  const f43 = olFields.find(f => f.fieldNum === 43);
+  assert.equal(f43.value.toString('utf8'), '7.3.0');
+  const f14Entries = parseProtobuf(olFields.find(f => f.fieldNum === 14).value);
+  assert.equal(f14Entries.length, 16);
+  const f5Entries = parseProtobuf(olFields.find(f => f.fieldNum === 5).value);
+  assert.equal(f5Entries.length, 19); // 3 system/template entities + 16 player slot entities
+  const f11Sub = parseProtobuf(olFields.find(f => f.fieldNum === 11).value);
+  const f11F2Sub = parseProtobuf(f11Sub.find(f => f.fieldNum === 2).value);
+  const factionHasF13 = f11F2Sub.filter(x => x.fieldNum === 1).every(x =>
+    parseProtobuf(x.value).some(y => y.fieldNum === 13)
+  );
+  assert.equal(factionHasF13, true);
+
+  const classic = buildBlankGil({
+    gameVersion: '7.3.0',
+    mode: 'classic',
+    levelName: '经典空白关卡',
+  });
+  assert.equal(classic.metadata.playerSlotCount, 8);
+  const clFields = parseProtobuf(unwrapContainer(classic.buffer).body);
+  assert.equal(parseProtobuf(clFields.find(f => f.fieldNum === 14).value).length, 8);
+  assert.equal(parseProtobuf(clFields.find(f => f.fieldNum === 5).value).length, 11);
+});
+
+test('createGilFromGia builds a complete verified .gil from a .gia UI+script bundle', () => {
+  const srcGilBuf = buildSyntheticGil().buffer;
+  const sampleGia = buildGiaFromGilUnits(srcGilBuf, { all: true, includeAllScripts: true });
+  const created = createGilFromGia(sampleGia.giaBuffer, {
+    gameVersion: '7.3.0',
+    mode: 'overlimit',
+    levelName: '从零导出测试',
+  });
+  assert.equal(created.verification.ok, true);
+  assert.equal(created.blankMetadata.mode, 'overlimit');
+  assert.equal(created.blankMetadata.gameVersion, '7.3.0');
+  const parsed = parseGil(created.buffer);
+  assert.equal(parsed.levelName, '从零导出测试');
+  assert.ok(parsed.ui.widgets.length > 20);
+  assert.equal(created.verification.ok, true);
+  assert.equal(created.verification.danglingMountCount || 0, 0);
 });

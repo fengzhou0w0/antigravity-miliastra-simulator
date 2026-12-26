@@ -18,6 +18,11 @@ import {
 } from '../lib/gil-parser/index.mjs';
 import { checkRuntimeCompatibility, satisfiesRange } from '../lib/runtime-lock.mjs';
 import { renderStudioAppHtml } from '../lib/gil-workbench/studio-app-html.mjs';
+import {
+  buildGilWorkbenchState,
+  clearTargetGil,
+  rememberTargetDir,
+} from '../lib/gil-workbench/state.mjs';
 import { createModManager } from '../mods/index.mjs';
 import { guardMcpToolResult, serializeSafeRpcMessage } from '../lib/router/frame-guard.mjs';
 
@@ -1302,5 +1307,47 @@ test('13. Upstream 1.1.1 parity: changelog lock, zero-paste annotations, mods ap
         rmSync(tmp, { recursive: true, force: true });
       }
     }
+  }
+});
+
+test('workbench clearTargetGil prevents auto-reselect and switches to create-new-gil mode', async () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'qxqy-clear-mount-'));
+  try {
+    const dataDir = join(tmp, 'data');
+    const wsDir = join(tmp, 'ws');
+    const gilDir = join(tmp, 'gils');
+    mkdirSync(dataDir, { recursive: true });
+    mkdirSync(wsDir, { recursive: true });
+    mkdirSync(gilDir, { recursive: true });
+
+    const { buildBlankGil } = await import('../lib/gil-parser/index.mjs');
+    const blank = buildBlankGil({ gameVersion: '7.3.0', mode: 'overlimit', levelName: '测试母版' });
+    writeFileSync(join(gilDir, 'sample.gil'), blank.buffer);
+    writeFileSync(
+      join(wsDir, 'project.save.json'),
+      JSON.stringify({ meta: { name: '新建测试工程' }, assets: { server: { root: { children: [] } }, client: { root: { children: [] } }, scripts: [] } }),
+      'utf8'
+    );
+
+    rememberTargetDir(dataDir, wsDir, gilDir);
+    const before = await buildGilWorkbenchState({ dataDir, workspace: wsDir, defaultWorkspace: wsDir });
+    assert.ok(before.activeTargetGilPath, 'initial mount should select the .gil in dir');
+    assert.equal(before.targetGilCleared, false);
+
+    clearTargetGil(dataDir, wsDir);
+    const after = await buildGilWorkbenchState({ dataDir, workspace: wsDir, defaultWorkspace: wsDir });
+    assert.equal(after.activeTargetGilPath, null, 'cleared mount must not auto-reselect first .gil');
+    assert.equal(after.targetGilCleared, true);
+    assert.equal(after.placementIntent.kind, 'create-new-gil');
+    assert.equal(after.placementIntent.mode, 'create-new');
+    assert.ok(after.genshinVersionInfo?.gameVersion);
+
+    const html = renderStudioAppHtml('http://127.0.0.1:4173', 'tok');
+    assert.ok(html.includes('btn-clear-gil-mount'));
+    assert.ok(html.includes('clear_target'));
+    assert.ok(html.includes('export_new_gil'));
+    assert.ok(html.includes('一键导出全新 .gil'));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
   }
 });

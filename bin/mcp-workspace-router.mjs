@@ -8,6 +8,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   auditGilLuaReferences,
+  buildBlankGil,
   catalogGilUiUnits,
   computeGilUiInjectDiff,
   exportGilReadonlyContext,
@@ -690,12 +691,14 @@ async function handleRpc(req) {
 
     if (name === 'qxqy_gil_inject_ui') {
       const info = getActiveWorkspaceInfo();
-      const absTargetGil = isAbsolute(args.targetGilPath)
-        ? resolve(args.targetGilPath)
-        : resolve(info.workspace, args.targetGilPath);
-      if (!existsSync(absTargetGil)) throw new Error(`Target .gil file not found: ${absTargetGil}`);
+      const rawTargetGilPath = typeof args.targetGilPath === 'string' ? args.targetGilPath.trim() : '';
+      const createBlank = Boolean(args.createBlank) || !rawTargetGilPath;
+      const absTargetGil = createBlank
+        ? null
+        : (isAbsolute(rawTargetGilPath) ? resolve(rawTargetGilPath) : resolve(info.workspace, rawTargetGilPath));
+      if (!createBlank && !existsSync(absTargetGil)) throw new Error(`Target .gil file not found: ${absTargetGil}`);
 
-      const bridgeManifest = args.bridgePath
+      const bridgeManifest = !createBlank && args.bridgePath
         ? JSON.parse(
             readFileSync(
               isAbsolute(args.bridgePath) ? resolve(args.bridgePath) : resolve(info.workspace, args.bridgePath),
@@ -764,32 +767,50 @@ async function handleRpc(req) {
         throw new Error('qxqy_gil_inject_ui requires either handle (active simulator project) or giaPath (.gia file)');
       }
 
-      const defaultOut = (() => {
-        const ext = extname(absTargetGil) || '.gil';
-        const stem = basename(absTargetGil, ext);
-        return join(dirname(absTargetGil), `${stem}.patched${ext}`);
-      })();
+      const defaultLevelName = (typeof args.levelName === 'string' && args.levelName.trim())
+        || (resolvedGiaSource && resolvedGiaSource.startsWith('simulator:') ? '新建奇域' : basename(resolvedGiaSource, extname(resolvedGiaSource)))
+        || '新建奇域';
+      const safeStem = defaultLevelName.replace(/[\\/:*?"<>|]/g, '-').trim() || 'new-stage';
+
+      const blankRes = createBlank
+        ? buildBlankGil({
+            gameDir: args.gameDir,
+            gameVersion: args.gameVersion,
+            mode: args.blankMode || 'overlimit',
+            levelName: defaultLevelName,
+          })
+        : null;
+
+      const defaultOut = createBlank
+        ? resolve(info.workspace, 'gil-exported', `${safeStem}.gil`)
+        : (() => {
+            const ext = extname(absTargetGil) || '.gil';
+            const stem = basename(absTargetGil, ext);
+            return join(dirname(absTargetGil), `${stem}.patched${ext}`);
+          })();
       const absOut = args.outputGilPath
-        ? (isAbsolute(args.outputGilPath) ? resolve(args.outputGilPath) : resolve(info.workspace, args.outputGilPath))
+        ? (isAbsolute(args.outputGilPath)
+            ? resolve(args.outputGilPath)
+            : resolve(createBlank ? resolve(info.workspace, 'gil-exported') : info.workspace, args.outputGilPath))
         : defaultOut;
 
-      if (absOut === absTargetGil && !args.allowOverwrite) {
+      if (!createBlank && absOut === absTargetGil && !args.allowOverwrite) {
         throw new Error(
           `Refusing to overwrite target .gil (${absTargetGil}) by default. Pass a distinct outputGilPath or set allowOverwrite: true.`
         );
       }
 
-      const origGilBuf = readFileSync(absTargetGil);
+      const origGilBuf = createBlank ? blankRes.buffer : readFileSync(absTargetGil);
       const injRes = injectGiaIntoGil(origGilBuf, giaBuf, {
-        mode: args.mode || 'auto',
+        mode: createBlank ? 'add' : (args.mode || 'auto'),
         conflictPolicy: args.conflictPolicy || 'preserve-or-remap',
         bridgeManifest,
-        replaceRootIds: Array.isArray(args.replaceRootIds) && args.replaceRootIds.length ? args.replaceRootIds.map(Number) : null,
+        replaceRootIds: !createBlank && Array.isArray(args.replaceRootIds) && args.replaceRootIds.length ? args.replaceRootIds.map(Number) : null,
         layoutParentId: args.layoutParentId !== undefined ? Number(args.layoutParentId) : null,
         mountUnderWidgetId: args.mountUnderWidgetId !== undefined ? Number(args.mountUnderWidgetId) : null,
         syncScripts: args.syncScripts !== false,
         autoCalibrateLua: args.autoCalibrateLua || 'safe',
-        preserveUnknownComponents: args.preserveUnknownComponents !== false,
+        preserveUnknownComponents: !createBlank && args.preserveUnknownComponents !== false,
         strictMounts: args.strictMounts !== false,
         verify: true,
       });
@@ -798,7 +819,7 @@ async function handleRpc(req) {
       let ledgerPath = null;
       if (!args.dryRun) {
         mkdirSync(dirname(absOut), { recursive: true });
-        if (absOut === absTargetGil && existsSync(absTargetGil)) {
+        if (!createBlank && absOut === absTargetGil && existsSync(absTargetGil)) {
           backupPath = `${absTargetGil}.bak.${Date.now()}`;
           writeFileSync(backupPath, origGilBuf);
         }
@@ -814,6 +835,8 @@ async function handleRpc(req) {
       return toolResult({
         ok: injRes.verification?.ok ?? true,
         dryRun: Boolean(args.dryRun),
+        createdFromBlank: createBlank,
+        blankMetadata: blankRes?.metadata || null,
         targetGilPath: absTargetGil,
         giaSource: resolvedGiaSource,
         outputGilPath: args.dryRun ? null : absOut,
