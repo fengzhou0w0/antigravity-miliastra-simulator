@@ -1230,15 +1230,19 @@ test('13. Upstream 1.1.1 parity: changelog lock, zero-paste annotations, mods ap
   assert.ok(mainSrc.includes('let ownsFixedPort = false;'), 'sidecar must guard proxyToken writes with ownsFixedPort');
   assert.ok(mainSrc.includes("req.method === 'OPTIONS' && reqPath === '/__qxqy_mods/toggle'"), 'sidecar must handle CORS preflight for mod toggle fallback');
 
-  // Verify tool-definitions exposes annotation_get in qxqy_live_control
+  // Verify tool-definitions exposes annotation_get, play_screenshot and play_annotate in qxqy_live_control
   const toolDefSrc = readFileSync(join(repoRoot, 'lib', 'router', 'tool-definitions.mjs'), 'utf8');
   assert.ok(toolDefSrc.includes("'annotation_get'"), 'qxqy_live_control schema must include annotation_get');
+  assert.ok(toolDefSrc.includes("'play_screenshot'"), 'qxqy_live_control schema must include play_screenshot');
+  assert.ok(toolDefSrc.includes("'play_annotate'"), 'qxqy_live_control schema must include play_annotate');
 
-  // Verify studio-app-html.mjs keeps direct toggle fallback, removes sync button, moves ctx/guid buttons to inst-panel as normal buttons, and handles annotation_updated
+  // Verify studio-app-html.mjs keeps direct toggle fallback, removes sync button, moves ctx/guid buttons to inst-panel as normal buttons, and handles annotation_updated + review/video views
   const studioHtmlSrc = readFileSync(join(repoRoot, 'lib', 'gil-workbench', 'studio-app-html.mjs'), 'utf8');
   assert.ok(studioHtmlSrc.includes("fetch(PROXY + '/__qxqy_mods/toggle'"), 'studio UI must retain direct mod toggle fallback');
   assert.ok(!studioHtmlSrc.includes('id="btn-reload-editor"'), 'studio UI must remove redundant btn-reload-editor');
   assert.ok(studioHtmlSrc.includes("es.addEventListener('annotation_updated'"), 'studio UI must listen for annotation_updated SSE');
+  assert.ok(studioHtmlSrc.includes("data.view === 'review' && data.reviewId"), 'studio UI switch_view must handle review view');
+  assert.ok(studioHtmlSrc.includes("data.view === 'video' && data.videoId"), 'studio UI switch_view must handle video view');
   const instPanelStart = studioHtmlSrc.indexOf('id="inst-panel"');
   const instPanelEnd = studioHtmlSrc.indexOf('id="new-instance-bar"');
   assert.ok(instPanelStart > 0 && instPanelEnd > instPanelStart, 'studio UI must contain #inst-panel before #new-instance-bar');

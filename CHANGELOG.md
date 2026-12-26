@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-26
+
+### 新增
+- **`qxqy_live_control` 内置 `play_screenshot` 与 `play_annotate`**：将试玩截帧与 AI 双向批注直接收口到已启用的 `qxqy_live_control` 工具中，无需依赖独立的 `qxqy_studio_play_screenshot` / `qxqy_studio_play_annotate` 工具开关即可完成双向批注闭环。
+- **右侧面板自动弹出批注与回放视图**：`switch_view` SSE 新增 `review` 与 `video` 视图分支，AI 调用 `play_annotate(show)` 后可自动在右侧模拟器面板直接打开对应批注页。
+
 ## [1.6.0] - 2026-12-26
 
 ### 新增
