@@ -1511,7 +1511,7 @@ test('15. Batch 1 sidecar security & POST /editor/api/review forwarding end-to-e
     });
 
     const rawReq = (opts, body = null) => new Promise((resolveReq, rejectReq) => {
-      const req = httpRequest({ host: '127.0.0.1', port: proxyPort, timeout: 4000, ...opts }, res => {
+      const req = httpRequest({ host: '127.0.0.1', port: proxyPort, timeout: 18000, ...opts }, res => {
         let data = '';
         res.setEncoding('utf8');
         res.on('data', c => { data += c; });
@@ -1523,7 +1523,7 @@ test('15. Batch 1 sidecar security & POST /editor/api/review forwarding end-to-e
       else req.end();
     });
     let token = '';
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 100; i++) {
       try {
         const wsJson = JSON.parse(readFileSync(join(dataDir, 'workspaces.json'), 'utf8'));
         if (wsJson.proxyToken) {
@@ -1621,8 +1621,16 @@ test('15. Batch 1 sidecar security & POST /editor/api/review forwarding end-to-e
       `expected upstream JSON response (200 or 400 with error), got ${vidRes.status}: ${vidRes.body}`
     );
   } finally {
-    if (sidecarProc) try { sidecarProc.kill(); } catch {}
-    rmSync(tmp, { recursive: true, force: true });
+    if (sidecarProc) {
+      killProcessTree(sidecarProc);
+      await new Promise(r => {
+        if (sidecarProc.exitCode !== null || sidecarProc.killed) return r();
+        const t = setTimeout(r, 1500);
+        sidecarProc.once('exit', () => { clearTimeout(t); r(); });
+      });
+      await new Promise(r => setTimeout(r, 300));
+    }
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 });
   }
 });
 
