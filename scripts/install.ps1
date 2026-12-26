@@ -3,6 +3,7 @@
 param(
     [switch]$SkipNpmInstall,
     [switch]$SkipUpstreamSync,
+    [switch]$SkipToolbox,
     [string]$TargetDir = (Join-Path $HOME ".gemini\config\plugins\miliastra-simulator")
 )
 
@@ -11,7 +12,7 @@ $ErrorActionPreference = "Stop"
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 
-Write-Host "==> [1/5] Checking Node.js >= 22..." -ForegroundColor Cyan
+Write-Host "==> [1/6] Checking Node.js >= 22..." -ForegroundColor Cyan
 $nodeVer = (node -v).TrimStart('v')
 if ([int]($nodeVer.Split('.')[0]) -lt 22) {
     throw "Node.js v$nodeVer detected; Node.js v22+ is required."
@@ -23,25 +24,25 @@ if (-not $SkipNpmInstall) {
     if (-not $runtimeSpecs) {
         throw "Failed to read pinned runtime versions from RUNTIME_LOCK.json."
     }
-    Write-Host "==> [2/5] Installing pinned global runtime packages ($runtimeSpecs)..." -ForegroundColor Cyan
+    Write-Host "==> [2/6] Installing pinned global runtime packages ($runtimeSpecs)..." -ForegroundColor Cyan
     npm install -g $runtimeSpecs.Split(' ')
     if ($LASTEXITCODE -ne 0) { throw "Failed to install pinned global runtime packages ($runtimeSpecs)." }
 } else {
-    Write-Host "==> [2/5] Skipping global npm install (-SkipNpmInstall)." -ForegroundColor Yellow
+    Write-Host "==> [2/6] Skipping global npm install (-SkipNpmInstall)." -ForegroundColor Yellow
 }
 Write-Host "    Checking runtime compatibility against RUNTIME_LOCK.json..." -ForegroundColor Cyan
 node (Join-Path $RepoRoot "lib\runtime-lock.mjs") --check
 if ($LASTEXITCODE -ne 0) { throw "Runtime compatibility check failed." }
 
 if (-not $SkipUpstreamSync) {
-    Write-Host "==> [3/5] Syncing upstream GPL-3.0 skills from duduk233..." -ForegroundColor Cyan
+    Write-Host "==> [3/6] Syncing upstream GPL-3.0 skills from duduk233..." -ForegroundColor Cyan
     node (Join-Path $RepoRoot "scripts\sync-upstream-skills.mjs")
     if ($LASTEXITCODE -ne 0) { throw "Upstream skill sync failed." }
 } else {
-    Write-Host "==> [3/5] Skipping upstream skill sync (-SkipUpstreamSync)." -ForegroundColor Yellow
+    Write-Host "==> [3/6] Skipping upstream skill sync (-SkipUpstreamSync)." -ForegroundColor Yellow
 }
 
-Write-Host "==> [4/5] Deploying plugin bundle to $TargetDir..." -ForegroundColor Cyan
+Write-Host "==> [4/6] Deploying plugin bundle to $TargetDir..." -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
 
 $TopFiles = @(
@@ -83,7 +84,7 @@ New-Item -ItemType Directory -Force -Path $ScriptsDst | Out-Null
 Copy-Item -Path (Join-Path $RepoRoot "scripts\qxqy-hook-engine.mjs") -Destination (Join-Path $ScriptsDst "qxqy-hook-engine.mjs") -Force
 Copy-Item -Path (Join-Path $RepoRoot "scripts\sync-upstream-skills.mjs") -Destination (Join-Path $ScriptsDst "sync-upstream-skills.mjs") -Force
 
-Write-Host "==> [5/5] Refreshing Antigravity Language Server MCP registry (if active)..." -ForegroundColor Cyan
+Write-Host "==> [5/6] Refreshing Antigravity Language Server MCP registry (if active)..." -ForegroundColor Cyan
 $lsAddr = if ($env:ANTIGRAVITY_LS_ADDRESS) { $env:ANTIGRAVITY_LS_ADDRESS } else { "localhost:5387" }
 if ($env:ANTIGRAVITY_CSRF_TOKEN) {
     try {
@@ -97,6 +98,35 @@ if ($env:ANTIGRAVITY_CSRF_TOKEN) {
     } catch {
         Write-Host "    Note: Language Server refresh skipped ($($_.Exception.Message))." -ForegroundColor Yellow
     }
+}
+
+if (-not $SkipToolbox) {
+    Write-Host "==> [6/6] Installing companion plugin antigravity-miliastra-toolbox..." -ForegroundColor Cyan
+    $SiblingToolbox = Join-Path (Split-Path $RepoRoot -Parent) "antigravity-miliastra-toolbox"
+    $SiblingInstaller = Join-Path $SiblingToolbox "scripts\install.ps1"
+    if (Test-Path $SiblingInstaller) {
+        try {
+            & $SiblingInstaller
+        } catch {
+            Write-Host "    Warning: Failed to install companion toolbox from sibling dir ($($_.Exception.Message))." -ForegroundColor Yellow
+        }
+    } else {
+        $TmpToolbox = Join-Path $env:TEMP ("antigravity-miliastra-toolbox-" + [guid]::NewGuid().ToString("N"))
+        try {
+            git clone --depth 1 https://github.com/fengzhou0w0/antigravity-miliastra-toolbox.git $TmpToolbox
+            if ($LASTEXITCODE -ne 0) { throw "git clone failed with exit code $LASTEXITCODE" }
+            & (Join-Path $TmpToolbox "scripts\install.ps1")
+        } catch {
+            Write-Host "    Warning: Could not auto-install antigravity-miliastra-toolbox ($($_.Exception.Message))." -ForegroundColor Yellow
+            Write-Host "    You can install it later from: https://github.com/fengzhou0w0/antigravity-miliastra-toolbox" -ForegroundColor Yellow
+        } finally {
+            if (Test-Path $TmpToolbox) {
+                Remove-Item -Path $TmpToolbox -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+} else {
+    Write-Host "==> [6/6] Skipping companion toolbox install (-SkipToolbox)." -ForegroundColor Yellow
 }
 
 Write-Host "`nDone! Plugin installed at: $TargetDir" -ForegroundColor Green

@@ -7,7 +7,7 @@
   <a href="./RUNTIME_LOCK.json"><img src="https://img.shields.io/badge/beyond--simulator-1.1.1-10B981.svg" alt="beyond-simulator 1.1.1" height="20"></a>
 </p>
 
-面向《原神》千星奇域 **2D + Lua 游戏开发** 的 **Google Antigravity 2.0** 原生插件：把上游沙箱模拟器、七步 AI 制作工作流、图片编辑协作以及 `.gil` / `.gia` 无损双向工作台整合进一个开箱即用的侧栏插件（推荐配合知识库插件 `miliastra-toolbox` 使用）。
+面向《原神》千星奇域 **2D + Lua 游戏开发** 的 **Google Antigravity 2.0** 原生插件：把上游沙箱模拟器、七步 AI 制作工作流、图片编辑协作以及 `.gil` / `.gia` 无损双向工作台整合进一个开箱即用的侧栏插件（一键安装时会自动一并部署伴生知识库插件 [antigravity-miliastra-toolbox](https://github.com/fengzhou0w0/antigravity-miliastra-toolbox)）。
 
 > 基于 [duduk233/miliastra-beyond-simulator](https://github.com/duduk233/miliastra-beyond-simulator)（锁定 `beyond-simulator-mcp@1.1.1` / `beyond-simulator-web@1.1.1`，[上游更新日志](https://docs.qq.com/doc/DQ0N2dHpnSktIUmpu)）与 [duduk233/Miliastra-image-editor-webui](https://github.com/duduk233/Miliastra-image-editor-webui) 构建，遵循 **GNU GPL v3.0 or later** 协议开源。
 
@@ -162,19 +162,21 @@ npm run gil-parse -- audit-lua ./stage.gil --from-save ./game.save.json
 
 ## 快速安装
 
-前置条件：**Node.js 22+**（含 `npm`）、`git`，推荐同时启用知识库插件 `miliastra-toolbox`。
+前置条件：**Node.js 22+**（含 `npm`）、`git`。一键安装脚本会**默认自动安装**伴生知识库插件 [antigravity-miliastra-toolbox](https://github.com/fengzhou0w0/antigravity-miliastra-toolbox)（优先使用同级本地目录，否则自动浅克隆远端仓库；离线失败时仅提示不阻断主安装）。
 
 ```powershell
 # Windows (PowerShell)
 npm run install:win
+# 如需跳过自动安装工具箱，可附加：-SkipToolbox
 ```
 
 ```bash
 # macOS / Linux
 npm run install:unix
+# 如需跳过自动安装工具箱，可设置：SKIP_TOOLBOX=1 npm run install:unix
 ```
 
-安装完成后前往 `customization://miliastra-simulator` 启用插件，在对话中调用 **`open_qxqy_studio`**（或在侧边栏菜单打开「千星模拟器」）即可打开右侧模拟器面板。
+安装完成后前往 `customization://miliastra-simulator` 启用插件（并确认伴生插件 `customization://miliastra-toolbox` 已启用），在对话中调用 **`open_qxqy_studio`**（或在侧边栏菜单打开「千星模拟器」）即可打开右侧模拟器面板。
 
 > **遇到 `permission_denied: tool "..." is disabled`？** 前往 `customization://miliastra-simulator` 展开 MCP 工具开关，确认面板总入口 **`app_gil_workbench`** 以及需要的 `qxqy_*` 工具处于开启状态，重开面板即可。
 
