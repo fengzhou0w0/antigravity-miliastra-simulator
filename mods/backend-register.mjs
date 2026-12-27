@@ -7,6 +7,7 @@ import * as moduleNs from 'node:module';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { applyEnvOverrides, hasActiveEnvOverrides } from './env-overrides.mjs';
 
 const MODS_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -62,13 +63,14 @@ async function loadEnabledBackendMods() {
 
 if (typeof moduleNs.registerHooks === 'function') {
   const mods = await loadEnabledBackendMods();
-  if (mods.length > 0) {
+  const envActive = hasActiveEnvOverrides();
+  if (mods.length > 0 || envActive) {
     moduleNs.registerHooks({
       load(url, context, nextLoad) {
         const result = nextLoad(url, context);
         if (!url.startsWith('file://') || result.source == null) return result;
         const matched = mods.filter(m => typeof m.match === 'function' && m.match(url));
-        if (matched.length === 0) return result;
+        if (matched.length === 0 && !envActive) return result;
 
         let code =
           typeof result.source === 'string'
@@ -85,6 +87,14 @@ if (typeof moduleNs.registerHooks === 'function') {
             }
           } catch (err) {
             console.warn(`[qxqy-mod] backend mod ${mod.id} apply failed on ${url}:`, err?.message || err);
+          }
+        }
+
+        if (envActive) {
+          const envRes = applyEnvOverrides(url, code);
+          if (envRes.applied && typeof envRes.code === 'string') {
+            code = envRes.code;
+            changed = true;
           }
         }
 

@@ -14,21 +14,30 @@ if [ "$NODE_MAJOR" -lt 22 ]; then
 fi
 
 if [ "${SKIP_NPM_INSTALL:-0}" != "1" ]; then
-  RUNTIME_SPECS="$(node "$REPO_ROOT/lib/runtime-lock.mjs" --specs)"
-  if [ -z "$RUNTIME_SPECS" ]; then
-    echo "Error: failed to read pinned runtime versions from RUNTIME_LOCK.json." >&2
-    exit 1
+  if [ -n "${QXQY_OFFLINE_MIRROR_DIR:-}" ] && [ -d "$QXQY_OFFLINE_MIRROR_DIR/upstream/npm-packs" ] && ls "$QXQY_OFFLINE_MIRROR_DIR/upstream/npm-packs/"*.tgz >/dev/null 2>&1; then
+    echo "==> [2/6] Installing pinned runtime packages from local archive..."
+    npm install -g --offline "$QXQY_OFFLINE_MIRROR_DIR/upstream/npm-packs/"*.tgz
+  else
+    RUNTIME_SPECS="$(node "$REPO_ROOT/lib/runtime-lock.mjs" --specs)"
+    if [ -z "$RUNTIME_SPECS" ]; then
+      echo "Error: failed to read pinned runtime versions from RUNTIME_LOCK.json." >&2
+      exit 1
+    fi
+    echo "==> [2/6] Installing pinned global runtime packages ($RUNTIME_SPECS)..."
+    read -r -a SPECS_ARR <<< "$RUNTIME_SPECS"
+    npm install -g "${SPECS_ARR[@]}"
   fi
-  echo "==> [2/6] Installing pinned global runtime packages ($RUNTIME_SPECS)..."
-  read -r -a SPECS_ARR <<< "$RUNTIME_SPECS"
-  npm install -g "${SPECS_ARR[@]}"
 fi
 echo "    Checking runtime compatibility against RUNTIME_LOCK.json..."
 node "$REPO_ROOT/lib/runtime-lock.mjs" --check
 
 if [ "${SKIP_UPSTREAM_SYNC:-0}" != "1" ]; then
   echo "==> [3/6] Syncing upstream GPL-3.0 skills from duduk233..."
-  node "$REPO_ROOT/scripts/sync-upstream-skills.mjs"
+  if [ -n "${QXQY_OFFLINE_MIRROR_DIR:-}" ]; then
+    node "$REPO_ROOT/scripts/sync-upstream-skills.mjs" --local-mirror "$QXQY_OFFLINE_MIRROR_DIR"
+  else
+    node "$REPO_ROOT/scripts/sync-upstream-skills.mjs"
+  fi
 fi
 
 echo "==> [4/6] Deploying plugin bundle to $TARGET_DIR..."

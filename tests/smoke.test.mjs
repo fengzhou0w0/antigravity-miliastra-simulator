@@ -1676,3 +1676,37 @@ test('16. Batch 2 regressions: oversized RPC error frame, script JSON XSS escapi
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('internal env-overrides redirects only when configured and stays hidden from UI mod list', async () => {
+  const { hasActiveEnvOverrides, applyEnvOverrides } = await import('../mods/env-overrides.mjs');
+  const { createModManager } = await import('../mods/index.mjs');
+
+  assert.equal(hasActiveEnvOverrides({}), false);
+  const sample = 'const a="https://oss.070077.xyz/images/";const Ov=`https://api.github.com/repos/${ps}/releases?per_page=100`;';
+  const webUrl = 'file:///C:/Users/demo/AppData/Roaming/npm/node_modules/beyond-simulator-web/dist/server.js';
+  const mcpUrl = 'file:///C:/Users/demo/AppData/Roaming/npm/node_modules/beyond-simulator-mcp/dist/index.js';
+  const otherUrl = 'file:///C:/Users/demo/other.js';
+
+  const noop = applyEnvOverrides(webUrl, sample, {});
+  assert.equal(noop.applied, false);
+  assert.equal(noop.code, sample);
+
+  const env = { QXQY_ASSET_MIRROR_URL: 'http://127.0.0.1:4180', QXQY_OFFLINE_MODE: '1' };
+  assert.equal(hasActiveEnvOverrides(env), true);
+  assert.equal(applyEnvOverrides(otherUrl, sample, env).applied, false);
+
+  const webPatched = applyEnvOverrides(webUrl, sample, env);
+  assert.equal(webPatched.applied, true);
+  assert.ok(webPatched.code.includes('http://127.0.0.1:4180/images/'));
+  assert.ok(webPatched.code.includes('Ov=""'));
+
+  const webAgain = applyEnvOverrides(webUrl, webPatched.code, env);
+  assert.equal(webAgain.applied, false);
+
+  const mcpPatched = applyEnvOverrides(mcpUrl, sample, { QXQY_ASSET_MIRROR_URL: 'http://127.0.0.1:4180/' });
+  assert.equal(mcpPatched.applied, true);
+  assert.ok(mcpPatched.code.includes('http://127.0.0.1:4180/images/'));
+
+  const mgr = await createModManager();
+  assert.equal(mgr.getStatus().mods.some(m => String(m.file || '').includes('env-overrides')), false);
+});

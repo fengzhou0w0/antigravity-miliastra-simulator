@@ -26,16 +26,57 @@ function appendIfMissing(filePath, marker, section) {
   writeFileSync(filePath, content.trimEnd() + '\n\n' + section.trim() + '\n', 'utf8');
 }
 
-const tmpBase = mkdtempSync(join(tmpdir(), 'qxqy-upstream-sync-'));
-try {
-  console.log('[sync] Cloning upstream GPL-3.0 repositories (shallow)...');
-  const simDir = join(tmpBase, 'sim');
-  const imgDir = join(tmpBase, 'img');
-  git(['clone', '--depth', '1', SIM_REPO, simDir], tmpBase);
-  git(['clone', '--depth', '1', IMG_REPO, imgDir], tmpBase);
+function readLocalMirrorCommit(mirrorRoot, repoDir, repoName) {
+  if (existsSync(join(repoDir, '.git'))) {
+    try {
+      return git(['rev-parse', 'HEAD'], repoDir);
+    } catch {}
+  }
+  const reportPath = join(mirrorRoot, 'upstream', 'sync-report.json');
+  if (existsSync(reportPath)) {
+    try {
+      const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+      const entry = report?.repos?.find(r => r.name === repoName);
+      if (entry?.commit) return entry.commit;
+    } catch {}
+  }
+  return 'local-mirror';
+}
 
-  const simSha = git(['rev-parse', 'HEAD'], simDir);
-  const imgSha = git(['rev-parse', 'HEAD'], imgDir);
+function resolveLocalMirrorArg(argv) {
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--local-mirror' && argv[i + 1]) {
+      return resolve(argv[i + 1]);
+    }
+  }
+  return process.env.QXQY_LOCAL_MIRROR_DIR ? resolve(process.env.QXQY_LOCAL_MIRROR_DIR) : null;
+}
+
+const localMirrorRoot = resolveLocalMirrorArg(process.argv.slice(2));
+const tmpBase = localMirrorRoot ? null : mkdtempSync(join(tmpdir(), 'qxqy-upstream-sync-'));
+try {
+  let simDir;
+  let imgDir;
+  let simSha;
+  let imgSha;
+
+  if (localMirrorRoot) {
+    simDir = join(localMirrorRoot, 'upstream', 'miliastra-beyond-simulator');
+    imgDir = join(localMirrorRoot, 'upstream', 'Miliastra-image-editor-webui');
+    if (!existsSync(simDir) || !existsSync(imgDir)) {
+      throw new Error(`Local source directories missing under ${join(localMirrorRoot, 'upstream')}`);
+    }
+    simSha = readLocalMirrorCommit(localMirrorRoot, simDir, 'miliastra-beyond-simulator');
+    imgSha = readLocalMirrorCommit(localMirrorRoot, imgDir, 'Miliastra-image-editor-webui');
+  } else {
+    console.log('[sync] Cloning upstream GPL-3.0 repositories (shallow)...');
+    simDir = join(tmpBase, 'sim');
+    imgDir = join(tmpBase, 'img');
+    git(['clone', '--depth', '1', SIM_REPO, simDir], tmpBase);
+    git(['clone', '--depth', '1', IMG_REPO, imgDir], tmpBase);
+    simSha = git(['rev-parse', 'HEAD'], simDir);
+    imgSha = git(['rev-parse', 'HEAD'], imgDir);
+  }
 
   mkdirSync(skillsRoot, { recursive: true });
 
@@ -152,5 +193,5 @@ description: >-
   writeFileSync(join(skillsRoot, 'UPSTREAM_LOCK.json'), JSON.stringify(lock, null, 2) + '\n', 'utf8');
   console.log('[sync] OK! Upstreams locked:', { simSha: simSha.slice(0, 10), imgSha: imgSha.slice(0, 10) });
 } finally {
-  rmSync(tmpBase, { recursive: true, force: true });
+  if (tmpBase) rmSync(tmpBase, { recursive: true, force: true });
 }

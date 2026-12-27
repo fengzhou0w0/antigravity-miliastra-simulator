@@ -4,7 +4,8 @@ param(
     [switch]$SkipNpmInstall,
     [switch]$SkipUpstreamSync,
     [switch]$SkipToolbox,
-    [string]$TargetDir = (Join-Path $HOME ".gemini\config\plugins\miliastra-simulator")
+    [string]$TargetDir = (Join-Path $HOME ".gemini\config\plugins\miliastra-simulator"),
+    [string]$OfflineMirrorDir = $env:QXQY_OFFLINE_MIRROR_DIR
 )
 
 $ErrorActionPreference = "Stop"
@@ -20,13 +21,26 @@ if ([int]($nodeVer.Split('.')[0]) -lt 22) {
 Write-Host "    Node.js v$nodeVer OK." -ForegroundColor Green
 
 if (-not $SkipNpmInstall) {
-    $runtimeSpecs = (node (Join-Path $RepoRoot "lib\runtime-lock.mjs") --specs).Trim()
-    if (-not $runtimeSpecs) {
-        throw "Failed to read pinned runtime versions from RUNTIME_LOCK.json."
+    $offlineTgz = @()
+    if ($OfflineMirrorDir) {
+        $packsDir = Join-Path $OfflineMirrorDir "upstream\npm-packs"
+        if (Test-Path $packsDir) {
+            $offlineTgz = Get-ChildItem -Path $packsDir -Filter "*.tgz" -File | Select-Object -ExpandProperty FullName
+        }
     }
-    Write-Host "==> [2/6] Installing pinned global runtime packages ($runtimeSpecs)..." -ForegroundColor Cyan
-    npm install -g $runtimeSpecs.Split(' ')
-    if ($LASTEXITCODE -ne 0) { throw "Failed to install pinned global runtime packages ($runtimeSpecs)." }
+    if ($offlineTgz.Count -gt 0) {
+        Write-Host "==> [2/6] Installing pinned runtime packages from local archive..." -ForegroundColor Cyan
+        npm install -g --offline @offlineTgz
+        if ($LASTEXITCODE -ne 0) { throw "Failed to install runtime packages from local archive." }
+    } else {
+        $runtimeSpecs = (node (Join-Path $RepoRoot "lib\runtime-lock.mjs") --specs).Trim()
+        if (-not $runtimeSpecs) {
+            throw "Failed to read pinned runtime versions from RUNTIME_LOCK.json."
+        }
+        Write-Host "==> [2/6] Installing pinned global runtime packages ($runtimeSpecs)..." -ForegroundColor Cyan
+        npm install -g $runtimeSpecs.Split(' ')
+        if ($LASTEXITCODE -ne 0) { throw "Failed to install pinned global runtime packages ($runtimeSpecs)." }
+    }
 } else {
     Write-Host "==> [2/6] Skipping global npm install (-SkipNpmInstall)." -ForegroundColor Yellow
 }
@@ -36,7 +50,11 @@ if ($LASTEXITCODE -ne 0) { throw "Runtime compatibility check failed." }
 
 if (-not $SkipUpstreamSync) {
     Write-Host "==> [3/6] Syncing upstream GPL-3.0 skills from duduk233..." -ForegroundColor Cyan
-    node (Join-Path $RepoRoot "scripts\sync-upstream-skills.mjs")
+    if ($OfflineMirrorDir) {
+        node (Join-Path $RepoRoot "scripts\sync-upstream-skills.mjs") --local-mirror "$OfflineMirrorDir"
+    } else {
+        node (Join-Path $RepoRoot "scripts\sync-upstream-skills.mjs")
+    }
     if ($LASTEXITCODE -ne 0) { throw "Upstream skill sync failed." }
 } else {
     Write-Host "==> [3/6] Skipping upstream skill sync (-SkipUpstreamSync)." -ForegroundColor Yellow
