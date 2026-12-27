@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### 新增
+- **`qxqy_live_control` 新增 `script_sync_from_disk` 一键同步动作**：修改磁盘明文 `lua/*.lua` 后可直接调用该动作自动补齐 `qxqy-sim-compat` 兼容层、写回 `.save.json` 并热重载右侧模拟器（可选 `autoPlay: true`），消除手工 diff 与临时同步脚本开销。
+- **暴露明文 Lua 路径映射与兼容层说明**：`lib/gil-workbench/state.mjs` 新增 `resolveSaveScriptDiskMapping`，在 `status` 与 `editor_get(summary)` 中直接返回明文 `.lua` 路径及工作流提示；`editor_get(section="scripts")` 在存在明文文件且脚本体量较大时默认仅返回路径摘要，避免超大转义 JSON 落盘。
+
+### 优化
+- **「📎 附带对话」按钮移回「.gil 工作台」左侧并升级上下文内容**：将按钮从 `#inst-panel` 移回顶栏右侧紧邻 `.gil 工作台` 左侧，点击后始终复制含实例、存档、明文 Lua 路径、兼容层说明与直连操作指引的上下文到剪贴板（宿主支持时同步挂载上下文胶囊），让 AI 粘贴后即可直达修改。
+- **置顶右侧直连 3 步热改指南**：同步更新 `rules/AGENTS.md`、`scripts/sync-upstream-skills.mjs` 与 `skills/qxqy-simulator/SKILL.md`，优先引导 AI 走 `status -> edit_file -> script_sync_from_disk` 最短路径。
+
 ### 优化
 - **美化 `README.md` 顶部排版**：将 `assets/logo.svg` 图标嵌入 `README.md` 头部，采用居中标题、左图右文简介、居中快捷链接与徽章栏布局。
 

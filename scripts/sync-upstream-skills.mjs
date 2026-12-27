@@ -138,9 +138,9 @@ description: >-
 `;
   const adapterNote = `<!-- ANTIGRAVITY_SIM_ADAPTER -->
 > **Antigravity 动态路由适配提示**：
-> 1. 当前插件 \`miliastra-simulator\` 已通过 \`hooks.json\` 自动绑定当前活跃工作区，传工作区内相对路径即可。
-> 2. 首次访问存档调用 \`qxqy_project_open\` 获取带工作区命名空间的 \`handle\`（格式 \`ws-<hash>:project-<n>\`），后续所有工具均携带该 \`handle\`。
-> 3. MCP 与右侧 Web 编辑器分属双进程：AI 每次 \`qxqy_studio_patch\` 后请显式连调 \`qxqy_project_save\` + \`qxqy_preview_open({ path })\` 刷新预览；读取用户在编辑器手改后的存档前请先 \`qxqy_studio_load\` 重载磁盘快照。
+> 1. **右侧面板已打开时优先走 3 步热改路径（最快）**：调用 \`qxqy_live_control({ action: "status" })\` 读取 \`workbench.currentSave.scripts[].diskPath\` 与 \`workflowHint\` → 有明文 \`lua/*.lua\` 时直接 \`edit_file\` 修改磁盘文件 → 调用 \`qxqy_live_control({ action: "script_sync_from_disk" })\` 一键自动应用 \`qxqy-sim-compat\` 兼容层、写回 \`.save.json\` 并热重载右侧模拟器（可选 \`autoPlay: true\`），随后用 \`play_control\` / \`play_screenshot\` / \`client_logs\` 验证。
+> 2. **无右侧面板时的回退路径**：当前插件已通过 \`hooks.json\` 自动绑定当前活跃工作区，传工作区内相对路径即可。首次访问存档调用 \`qxqy_project_open\` 获取带工作区命名空间的 \`handle\`（格式 \`ws-<hash>:project-<n>\`），后续所有工具均携带该 \`handle\`。
+> 3. **双进程写盘同步**：\`qxqy_studio_patch\` 与右侧 Web 编辑器分属双进程，修改后请显式连调 \`qxqy_project_save\` + \`qxqy_preview_open({ path })\` 刷新预览；读取用户在编辑器手改后的存档前请先 \`qxqy_studio_load\` 重载磁盘快照。
 
 `;
   if (!simSkillRaw.startsWith('---')) {

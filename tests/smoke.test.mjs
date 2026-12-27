@@ -1238,26 +1238,36 @@ test('13. Upstream 1.1.1 parity: changelog lock, zero-paste annotations, mods ap
   assert.ok(mainSrc.includes('let ownsFixedPort = false;'), 'sidecar must guard proxyToken writes with ownsFixedPort');
   assert.ok(mainSrc.includes("req.method === 'OPTIONS' && reqPath === '/__qxqy_mods/toggle'"), 'sidecar must handle CORS preflight for mod toggle fallback');
 
-  // Verify tool-definitions exposes annotation_get, play_screenshot and play_annotate in qxqy_live_control
+  // Verify tool-definitions exposes annotation_get, play_screenshot, play_annotate and script_sync_from_disk in qxqy_live_control
   const toolDefSrc = readFileSync(join(repoRoot, 'lib', 'router', 'tool-definitions.mjs'), 'utf8');
   assert.ok(toolDefSrc.includes("'annotation_get'"), 'qxqy_live_control schema must include annotation_get');
   assert.ok(toolDefSrc.includes("'play_screenshot'"), 'qxqy_live_control schema must include play_screenshot');
   assert.ok(toolDefSrc.includes("'play_annotate'"), 'qxqy_live_control schema must include play_annotate');
+  assert.ok(toolDefSrc.includes("'script_sync_from_disk'"), 'qxqy_live_control schema must include script_sync_from_disk');
 
-  // Verify studio-app-html.mjs keeps direct toggle fallback, removes sync button, moves ctx/guid buttons to inst-panel as normal buttons, and handles annotation_updated + review/video views
+  // Verify studio-app-html.mjs places btn-attach-ctx to the left of btn-toggle-gil in toolbar .right, keeps btn-sync-guid in inst-panel, and handles annotation_updated + review/video views
   const studioHtmlSrc = readFileSync(join(repoRoot, 'lib', 'gil-workbench', 'studio-app-html.mjs'), 'utf8');
   assert.ok(studioHtmlSrc.includes("fetch(PROXY + '/__qxqy_mods/toggle'"), 'studio UI must retain direct mod toggle fallback');
   assert.ok(!studioHtmlSrc.includes('id="btn-reload-editor"'), 'studio UI must remove redundant btn-reload-editor');
   assert.ok(studioHtmlSrc.includes("es.addEventListener('annotation_updated'"), 'studio UI must listen for annotation_updated SSE');
   assert.ok(studioHtmlSrc.includes("data.view === 'review' && data.reviewId"), 'studio UI switch_view must handle review view');
   assert.ok(studioHtmlSrc.includes("data.view === 'video' && data.videoId"), 'studio UI switch_view must handle video view');
+  const rightBarStart = studioHtmlSrc.indexOf('<div class="right">');
+  const rightBarEnd = studioHtmlSrc.indexOf('id="inst-panel"');
+  assert.ok(rightBarStart > 0 && rightBarEnd > rightBarStart, 'studio UI must contain toolbar .right before #inst-panel');
+  const rightBarHtml = studioHtmlSrc.slice(rightBarStart, rightBarEnd);
+  const attachIdx = rightBarHtml.indexOf('id="btn-attach-ctx"');
+  const gilToggleIdx = rightBarHtml.indexOf('id="btn-toggle-gil"');
+  assert.ok(attachIdx > 0 && gilToggleIdx > attachIdx, 'btn-attach-ctx must sit to the left of btn-toggle-gil inside toolbar .right');
   const instPanelStart = studioHtmlSrc.indexOf('id="inst-panel"');
   const instPanelEnd = studioHtmlSrc.indexOf('id="new-instance-bar"');
   assert.ok(instPanelStart > 0 && instPanelEnd > instPanelStart, 'studio UI must contain #inst-panel before #new-instance-bar');
   const instPanelHtml = studioHtmlSrc.slice(instPanelStart, instPanelEnd);
-  assert.ok(instPanelHtml.includes('id="btn-attach-ctx"'), 'btn-attach-ctx must live inside #inst-panel');
+  assert.ok(!instPanelHtml.includes('id="btn-attach-ctx"'), 'btn-attach-ctx must no longer live inside #inst-panel');
   assert.ok(instPanelHtml.includes('id="btn-sync-guid"'), 'btn-sync-guid must live inside #inst-panel');
-  assert.ok(!instPanelHtml.includes('class="primary"'), 'btn-attach-ctx and btn-sync-guid must be normal buttons without primary class');
+  assert.ok(!instPanelHtml.includes('class="primary"'), 'btn-sync-guid must be a normal button without primary class');
+  assert.ok(studioHtmlSrc.includes('script_sync_from_disk'), 'btn-attach-ctx prompt must guide AI to use script_sync_from_disk');
+  assert.ok(!studioHtmlSrc.includes("btnAttachCtx.textContent = '💬 分屏指引'"), 'btn-attach-ctx must keep its label and copy to clipboard even without chat caps');
 
   // Verify Gate B blocks qxqy_studio_play_annotate during Steps 1-4
   const tmp = mkdtempSync(join(tmpdir(), 'qxqy-gate-b-annotate-'));
@@ -1709,4 +1719,69 @@ test('internal env-overrides redirects only when configured and stays hidden fro
 
   const mgr = await createModManager();
   assert.equal(mgr.getStatus().mods.some(m => String(m.file || '').includes('env-overrides')), false);
+});
+
+test('resolveSaveScriptDiskMapping and qxqy_live_control script_sync_from_disk preserve compat shims', async () => {
+  const { resolveSaveScriptDiskMapping } = await import('../lib/gil-workbench/state.mjs');
+  const { handleLiveControlCall } = await import('../lib/router/live-control.mjs');
+  const tmp = mkdtempSync(join(tmpdir(), 'qxqy-script-sync-disk-'));
+  try {
+    const extractDir = join(tmp, 'gil-extracted', 'sample-ui');
+    const luaDir = join(extractDir, 'lua');
+    mkdirSync(luaDir, { recursive: true });
+    const savePath = join(extractDir, 'sample-ui.save.json');
+    const luaPath = join(luaDir, 'main.lua');
+
+    const initialCleanLua = 'local img = {}\nimg.imageType = Enum.ImageType.Basic\nprint("v1")\n';
+    writeFileSync(luaPath, initialCleanLua, 'utf8');
+    writeFileSync(savePath, JSON.stringify({
+      format: 'qxqy-simulator-save',
+      meta: { name: 'sample-ui' },
+      assets: {
+        server: { root: { children: [] } },
+        client: { root: { children: [] } },
+        scripts: [{
+          id: 'script-1',
+          guid: 1073741826,
+          path: 'main.lua',
+          source: 'local img = {}\npcall(function() img.imageType = Enum.ImageType.Basic end) --[[qxqy-sim-compat]]\nprint("v1")\n',
+        }],
+      },
+    }, null, 2), 'utf8');
+
+    const saveObj = JSON.parse(readFileSync(savePath, 'utf8'));
+    const mapped = resolveSaveScriptDiskMapping(tmp, savePath, saveObj.assets.scripts);
+    assert.equal(mapped.length, 1);
+    assert.equal(mapped[0].diskPath, luaPath);
+    assert.equal(mapped[0].hasCompatShim, true);
+    assert.equal(mapped[0].compatShimCount, 1);
+
+    // Edit plaintext lua on disk and run script_sync_from_disk
+    const updatedCleanLua = 'local img = {}\nimg.imageType = Enum.ImageType.Basic\nimg.horizontalAlignment = 1\nprint("v2")\n';
+    writeFileSync(luaPath, updatedCleanLua, 'utf8');
+
+    const res = await handleLiveControlCall(
+      { action: 'script_sync_from_disk', savePath: 'gil-extracted/sample-ui/sample-ui.save.json' },
+      {
+        dataDir: join(tmp, 'data'),
+        getActiveWorkspaceInfo: () => ({ workspace: tmp, raw: tmp }),
+        getProxyOrigin: () => 'http://127.0.0.1:1',
+        resetBackendForWorkspace: async () => ({}),
+        handleAppToolCall: async () => ({}),
+        appCtx: {},
+        toolResult: payload => payload,
+      }
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.syncedCount, 1);
+    assert.equal(res.synced[0].compatShimCount, 2);
+
+    const updatedSave = JSON.parse(readFileSync(savePath, 'utf8'));
+    const inlined = updatedSave.assets.scripts[0].source;
+    assert.ok(inlined.includes('print("v2")'), 'updated Lua code must be written into .save.json');
+    assert.ok(inlined.includes('pcall(function() img.imageType = Enum.ImageType.Basic end) --[[qxqy-sim-compat]]'), 'imageType compat shim must be reapplied');
+    assert.ok(inlined.includes('Enum.TextHorizontalAlignment.Middle--[[qxqy-sim-compat:1]]'), 'alignment compat shim must be reapplied');
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
