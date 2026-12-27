@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 修复
+- **修复多提取目录场景下误选中旧存档的问题**：`lib/gil-workbench/state.mjs` 解析 `/api/state` 时补齐 `activePath` 字段读取（最高优先级），并将离线回退排序改为按 `mtimeMs` 降序；`script_sync_from_disk` 优先使用右侧编辑器当前会话的 `storage.path`，「📎 附带对话」点击前先刷新最新工作台状态并优先采用服务端返回的活跃存档路径。
+
 ## [1.6.3] - 2026-12-27
 
 ### 新增

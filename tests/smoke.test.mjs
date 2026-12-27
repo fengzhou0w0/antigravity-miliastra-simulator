@@ -1785,3 +1785,61 @@ test('resolveSaveScriptDiskMapping and qxqy_live_control script_sync_from_disk p
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('buildGilWorkbenchState prefers /api/state activePath and falls back to newest save by mtime', async () => {
+  const { createServer } = await import('node:http');
+  const { utimesSync } = await import('node:fs');
+  const tmp = mkdtempSync(join(tmpdir(), 'qxqy-active-path-'));
+  let server = null;
+  try {
+    const oldDir = join(tmp, 'gil-extracted', '00-older');
+    const newDir = join(tmp, 'gil-extracted', 'zz-newer');
+    const targetDir = join(tmp, 'gil-extracted', 'mm-active');
+    mkdirSync(oldDir, { recursive: true });
+    mkdirSync(newDir, { recursive: true });
+    mkdirSync(targetDir, { recursive: true });
+    const oldSave = join(oldDir, 'old.save.json');
+    const newSave = join(newDir, 'new.save.json');
+    const targetSave = join(targetDir, 'active.save.json');
+    const mkSave = name => JSON.stringify({ format: 'qxqy-simulator-save', meta: { name }, assets: { scripts: [] } });
+    writeFileSync(oldSave, mkSave('old'), 'utf8');
+    writeFileSync(targetSave, mkSave('active'), 'utf8');
+    writeFileSync(newSave, mkSave('new'), 'utf8');
+    const tOld = new Date('2026-01-01T00:00:00Z');
+    const tMid = new Date('2026-06-01T00:00:00Z');
+    const tNew = new Date('2026-12-01T00:00:00Z');
+    utimesSync(oldSave, tOld, tOld);
+    utimesSync(targetSave, tMid, tMid);
+    utimesSync(newSave, tNew, tNew);
+
+    // 1. Without webOrigin, must pick newest save by mtime (zz-newer), not alphabetical first (00-older)
+    const fallbackState = await buildGilWorkbenchState({
+      dataDir: join(tmp, 'data'),
+      workspace: tmp,
+      defaultWorkspace: tmp,
+      webOrigin: '',
+    });
+    assert.equal(fallbackState.currentSave?.relPath, 'gil-extracted/zz-newer/new.save.json');
+
+    // 2. With /api/state returning value.activePath, must prefer activePath (mm-active)
+    server = createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        ok: true,
+        value: { activePath: 'gil-extracted/mm-active/active.save.json' },
+      }));
+    });
+    await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen));
+    const { port } = server.address();
+    const liveState = await buildGilWorkbenchState({
+      dataDir: join(tmp, 'data'),
+      workspace: tmp,
+      defaultWorkspace: tmp,
+      webOrigin: `http://127.0.0.1:${port}`,
+    });
+    assert.equal(liveState.currentSave?.relPath, 'gil-extracted/mm-active/active.save.json');
+  } finally {
+    if (server) await new Promise(resolveClose => server.close(resolveClose));
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
