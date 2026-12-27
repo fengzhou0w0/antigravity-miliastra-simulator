@@ -4,21 +4,19 @@
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-27
+
 ### 新增
 - **`qxqy_live_control` 新增 `script_sync_from_disk` 一键同步动作**：修改磁盘明文 `lua/*.lua` 后可直接调用该动作自动补齐 `qxqy-sim-compat` 兼容层、写回 `.save.json` 并热重载右侧模拟器（可选 `autoPlay: true`），消除手工 diff 与临时同步脚本开销。
 - **暴露明文 Lua 路径映射与兼容层说明**：`lib/gil-workbench/state.mjs` 新增 `resolveSaveScriptDiskMapping`，在 `status` 与 `editor_get(summary)` 中直接返回明文 `.lua` 路径及工作流提示；`editor_get(section="scripts")` 在存在明文文件且脚本体量较大时默认仅返回路径摘要，避免超大转义 JSON 落盘。
+- 支持通过可选环境变量覆盖静态资源源地址及指定本地离线安装源，默认行为与界面展示保持不变。
+- **安装脚本默认联动部署 `antigravity-miliastra-toolbox`**：`scripts/install.ps1` 与 `scripts/install.sh` 现在会自动安装伴生知识库插件（优先使用同级本地目录，找不到时浅克隆远端仓库，失败仅告警不中断），同时提供 `-SkipToolbox` / `SKIP_TOOLBOX=1` 跳过开关。
+- **补充伴生插件仓库链接**：在 `README.md` 简介与快速安装说明中补上 `https://github.com/fengzhou0w0/antigravity-miliastra-toolbox` 链接及联动安装提示。
 
 ### 优化
 - **「📎 附带对话」按钮移回「.gil 工作台」左侧并升级上下文内容**：将按钮从 `#inst-panel` 移回顶栏右侧紧邻 `.gil 工作台` 左侧，点击后始终复制含实例、存档、明文 Lua 路径、兼容层说明与直连操作指引的上下文到剪贴板（宿主支持时同步挂载上下文胶囊），让 AI 粘贴后即可直达修改。
 - **置顶右侧直连 3 步热改指南**：同步更新 `rules/AGENTS.md`、`scripts/sync-upstream-skills.mjs` 与 `skills/qxqy-simulator/SKILL.md`，优先引导 AI 走 `status -> edit_file -> script_sync_from_disk` 最短路径。
-
-### 优化
 - **美化 `README.md` 顶部排版**：将 `assets/logo.svg` 图标嵌入 `README.md` 头部，采用居中标题、左图右文简介、居中快捷链接与徽章栏布局。
-
-### 新增
-- 支持通过可选环境变量覆盖静态资源源地址及指定本地离线安装源，默认行为与界面展示保持不变。
-- **安装脚本默认联动部署 `antigravity-miliastra-toolbox`**：`scripts/install.ps1` 与 `scripts/install.sh` 现在会自动安装伴生知识库插件（优先使用同级本地目录，找不到时浅克隆远端仓库，失败仅告警不中断），同时提供 `-SkipToolbox` / `SKIP_TOOLBOX=1` 跳过开关。
-- **补充伴生插件仓库链接**：在 `README.md` 简介与快速安装说明中补上 `https://github.com/fengzhou0w0/antigravity-miliastra-toolbox` 链接及联动安装提示。
 
 ## [1.6.2] - 2026-12-26
 
