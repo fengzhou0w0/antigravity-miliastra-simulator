@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [1.6.5] - 2026-12-30
+
 ### 新增
 - **顶栏「Mod」按钮升级为「⚙ 设置」面板并支持一键拉取更新**：新增零依赖模块 `lib/router/plugin-updater.mjs` 与 `app_gil_workbench` 的 `check_plugin_update` / `update_plugin` 动作（同步暴露 sidecar `/__qxqy_plugin/status` 与 `/__qxqy_plugin/update`），点击设置即可配置 Mod、跳转 GitHub 仓库主页、检查最新版本，或通过临时浅克隆自动拉取安装并延迟重启插件；`scripts/install.ps1` 与 `scripts/install.sh` 一并补齐 `package.json` 部署复制。
 
