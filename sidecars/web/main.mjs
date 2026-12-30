@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, 
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { createModManager, getBackendModSpawnConfig } from '../../mods/index.mjs';
-import { checkPluginUpdate, runPluginUpdate } from '../../lib/router/plugin-updater.mjs';
+import { checkPluginUpdate, checkToolboxUpdate, runPluginUpdate, runToolboxUpdate } from '../../lib/router/plugin-updater.mjs';
 
 const dataDir = resolve(
   process.env.PLUGIN_DATA || join(homedir(), '.gemini', 'antigravity', 'plugin_data', 'miliastra-simulator')
@@ -924,6 +924,45 @@ function createProxyServer() {
             }
           },
         });
+        res.writeHead(result.ok ? 200 : 500, {
+          ...modCorsHeaders,
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store',
+        });
+        res.end(JSON.stringify(result));
+      } catch (err) {
+        res.writeHead(500, { ...modCorsHeaders, 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
+      }
+      return;
+    }
+
+    // Inspect companion toolbox plugin version & latest GitHub status
+    if (req.method === 'GET' && reqPath === '/__qxqy_toolbox/status') {
+      const status = await checkToolboxUpdate();
+      res.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      res.end(JSON.stringify(status, null, 2));
+      return;
+    }
+
+    // Pull latest companion toolbox update from GitHub, reinstall, and refresh its MCP server
+    if (req.method === 'OPTIONS' && reqPath === '/__qxqy_toolbox/update') {
+      res.writeHead(204, modCorsHeaders);
+      res.end();
+      return;
+    }
+    if (req.method === 'POST' && reqPath === '/__qxqy_toolbox/update') {
+      if (req.headers['x-qxqy-token'] !== SIDECAR_CSRF_TOKEN) {
+        res.writeHead(403, { ...modCorsHeaders, 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Forbidden: invalid x-qxqy-token' }));
+        return;
+      }
+      try {
+        await readRequestBody(req, 64 * 1024);
+        const result = await runToolboxUpdate();
         res.writeHead(result.ok ? 200 : 500, {
           ...modCorsHeaders,
           'content-type': 'application/json; charset=utf-8',

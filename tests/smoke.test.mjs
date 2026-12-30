@@ -1890,6 +1890,62 @@ test('14. Settings button & plugin self-updater: GitHub link, version check, run
   const mainSrc = readFileSync(join(repoRoot, 'sidecars', 'web', 'main.mjs'), 'utf8');
   assert.ok(mainSrc.includes("reqPath === '/__qxqy_plugin/status'"));
   assert.ok(mainSrc.includes("reqPath === '/__qxqy_plugin/update'"));
+  assert.ok(mainSrc.includes("reqPath === '/__qxqy_toolbox/status'"));
+  assert.ok(mainSrc.includes("reqPath === '/__qxqy_toolbox/update'"));
   const appHandlerSrc = readFileSync(join(repoRoot, 'lib', 'router', 'app-handlers.mjs'), 'utf8');
   assert.ok(appHandlerSrc.includes("'/__qxqy_proxy_reset_instance'"));
+  assert.ok(appHandlerSrc.includes("app_check_toolbox_update"));
+  assert.ok(appHandlerSrc.includes("app_update_toolbox"));
+
+  // Verify pull-update buttons stay hidden until updateAvailable is true
+  assert.ok(/id="btn-pull-update"[^>]*display:none;/.test(html), 'Plugin Pull Update button must be hidden by default');
+  assert.ok(/id="btn-pull-toolbox-update"[^>]*display:none;/.test(html), 'Toolbox Pull Update button must be hidden by default');
+  assert.ok(html.includes('id="btn-open-toolbox-github"'), 'Settings panel must include Toolbox GitHub button');
+  assert.ok(html.includes('id="btn-check-toolbox-update"'), 'Settings panel must include Toolbox Check Update button');
+  assert.ok(html.includes("callWorkbench('check_toolbox_update'"), 'UI must invoke check_toolbox_update');
+  assert.ok(html.includes("callWorkbench('update_toolbox'"), 'UI must invoke update_toolbox');
+  assert.ok(html.includes('/__qxqy_toolbox/update'), 'UI must include direct sidecar fallback for toolbox update');
+
+  // Verify companion toolbox updater behavior (not installed / up-to-date / newer)
+  const { checkToolboxUpdate, TOOLBOX_GITHUB_URL } = await import('../lib/router/plugin-updater.mjs');
+  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const tbTmp = mkdtempSync(join(tmpdir(), 'qxqy-tb-test-'));
+  try {
+    const missing = await checkToolboxUpdate({
+      toolboxDir: tbTmp,
+      fetchJson: async () => ({ version: '1.2.0' }),
+    });
+    assert.equal(missing.ok, true);
+    assert.equal(missing.installed, false);
+    assert.equal(missing.updateAvailable, false);
+    assert.equal(missing.githubUrl, TOOLBOX_GITHUB_URL);
+
+    writeFileSync(join(tbTmp, 'plugin.json'), JSON.stringify({ name: 'miliastra-toolbox', version: '1.2.0' }));
+    const tbSame = await checkToolboxUpdate({
+      toolboxDir: tbTmp,
+      fetchJson: async () => ({ version: '1.2.0' }),
+    });
+    assert.equal(tbSame.ok, true);
+    assert.equal(tbSame.installed, true);
+    assert.equal(tbSame.updateAvailable, false);
+
+    const tbNewer = await checkToolboxUpdate({
+      toolboxDir: tbTmp,
+      fetchJson: async () => ({ version: '1.3.0' }),
+    });
+    assert.equal(tbNewer.ok, true);
+    assert.equal(tbNewer.installed, true);
+    assert.equal(tbNewer.updateAvailable, true);
+
+    const tbErr = await checkToolboxUpdate({
+      toolboxDir: tbTmp,
+      fetchJson: async () => { throw new Error('network down'); },
+    });
+    assert.equal(tbErr.ok, false);
+    assert.equal(tbErr.installed, true);
+    assert.equal(tbErr.updateAvailable, false);
+  } finally {
+    rmSync(tbTmp, { recursive: true, force: true });
+  }
 });
