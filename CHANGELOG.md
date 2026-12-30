@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### 调整
+- **同步上游 `miliastra-beyond-simulator` 至 `npm-2026-12-29-1`（`1.1.2`）**：将 `RUNTIME_LOCK.json` 与全局 `beyond-simulator-mcp` / `beyond-simulator-web` 升级并锁定至 `1.1.2`，同步更新 `skills/` 与 `skills/UPSTREAM_LOCK.json`（提交 `d965c94740`），同时对齐 `README.md` 与 `tests/smoke.test.mjs`。
+- **适配 `1.1.2` 双渲染 Mod 混淆锚点**：`mods/mask-enable-fill.mod.mjs`（v1.4.0）与 `mods/nonmask-primitive-radial90.mod.mjs`（v1.3.0）新增 `beyond-simulator-web 1.1.2` Profile，叠加补丁实测通过且保留旧版本兼容。
+- **补充 `hideImage` 字段解析**：`lib/gil-parser/save-bridge.mjs` 对齐上游 `gia/codec.js` 新增解析图片配置字段 `517`（`node.hideImage`）。
+
+### 修复
+- **兼容上游 `1.1.2` 精简快照返回与新增工具门禁**：`bin/mcp-workspace-router.mjs` 与 `lib/router/app-handlers.mjs` 内部读取版本号的 `qxqy_studio_get` 改为传 `fields: ['version']` 并优先读取 `.version`；`scripts/qxqy-hook-engine.mjs` 的 Gate B `simTools` 补齐 `qxqy_studio_query` 与 `qxqy_studio_batch` 拦截。
+
 ## [1.6.4] - 2026-12-27
 
 ### 修复

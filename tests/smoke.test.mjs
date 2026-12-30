@@ -72,10 +72,10 @@ test('1. Plugin JSON manifests and SPDX/GPL-3.0 compliance files are valid', () 
     const parsed = JSON.parse(readFileSync(join(repoRoot, rel), 'utf8'));
     assert.ok(parsed && typeof parsed === 'object', `${rel} must be valid JSON`);
   }
-  assert.equal(satisfiesRange('1.1.1', '>=1.0.0 <2.0.0'), true);
+  assert.equal(satisfiesRange('1.1.2', '>=1.0.0 <2.0.0'), true);
   assert.equal(satisfiesRange('2.0.0', '>=1.0.0 <2.0.0'), false);
   const compatExact = checkRuntimeCompatibility(repoRoot, {
-    installedVersions: { 'beyond-simulator-mcp': '1.1.1', 'beyond-simulator-web': '1.1.1' },
+    installedVersions: { 'beyond-simulator-mcp': '1.1.2', 'beyond-simulator-web': '1.1.2' },
   });
   assert.equal(compatExact.ok, true);
   assert.equal(compatExact.warnings.length, 0);
@@ -489,7 +489,7 @@ test('3. Live MCP Workspace Router + Multi-Workspace Handle Affinity + MCP App r
     assert.equal(status.structuredContent.pooledBackends.length, 2);
     assert.equal(status.structuredContent.activeHandles.length, 2);
     assert.ok(status.structuredContent.runtimeCompatibility, 'qxqy_workspace_status must report runtimeCompatibility');
-    assert.equal(status.structuredContent.runtimeCompatibility.packages['beyond-simulator-mcp'].lockedVersion, '1.1.1');
+    assert.equal(status.structuredContent.runtimeCompatibility.packages['beyond-simulator-mcp'].lockedVersion, '1.1.2');
 
     // End-to-end single-function UI draw (via upstream qxqy_studio_patch) -> direct qxqy_gil_inject_ui into a .gil -> new file!
     const minimalLayout = Buffer.concat([
@@ -1219,11 +1219,11 @@ test('12. Live bidirectional sidecar bus, SSE command broadcast, and qxqy_live_c
   }
 });
 
-test('13. Upstream 1.1.1 parity: changelog lock, zero-paste annotations, mods apply cleanly, review/video shim guard & Gate B', async () => {
+test('13. Upstream 1.1.2 parity: changelog lock, zero-paste annotations, mods apply cleanly, review/video shim guard & Gate B', async () => {
   const lock = JSON.parse(readFileSync(join(repoRoot, 'RUNTIME_LOCK.json'), 'utf8'));
   assert.equal(lock.upstreamChangelogUrl, 'https://docs.qq.com/doc/DQ0N2dHpnSktIUmpu');
-  assert.equal(lock.packages['beyond-simulator-mcp'].version, '1.1.1');
-  assert.equal(lock.packages['beyond-simulator-web'].version, '1.1.1');
+  assert.equal(lock.packages['beyond-simulator-mcp'].version, '1.1.2');
+  assert.equal(lock.packages['beyond-simulator-web'].version, '1.1.2');
 
   const skillsLock = JSON.parse(readFileSync(join(repoRoot, 'skills', 'UPSTREAM_LOCK.json'), 'utf8'));
   assert.equal(skillsLock.changelogUrl, 'https://docs.qq.com/doc/DQ0N2dHpnSktIUmpu');
@@ -1274,24 +1274,26 @@ test('13. Upstream 1.1.1 parity: changelog lock, zero-paste annotations, mods ap
   try {
     mkdirSync(join(tmp, 'docs'), { recursive: true });
     writeFileSync(join(tmp, 'docs', 'production-plan.md'), 'current_step: 2\nstatus: in_progress\n', 'utf8');
-    const hookRes = execFileSync(process.execPath, [join(repoRoot, 'scripts', 'qxqy-hook-engine.mjs')], {
-      input: JSON.stringify({
-        hookEventName: 'PreToolUse',
-        workspacePaths: [tmp],
-        toolCall: {
-          name: 'call_mcp_tool',
-          args: { ServerName: 'miliastra-simulator', ToolName: 'qxqy_studio_play_annotate', Arguments: { action: 'show' } },
-        },
-      }),
-      env: { ...process.env, PLUGIN_DATA: join(tmp, 'plugin-data') },
-      encoding: 'utf8',
-    });
-    assert.equal(JSON.parse(hookRes).decision, 'deny');
+    for (const blockedTool of ['qxqy_studio_play_annotate', 'qxqy_studio_query', 'qxqy_studio_batch']) {
+      const hookRes = execFileSync(process.execPath, [join(repoRoot, 'scripts', 'qxqy-hook-engine.mjs')], {
+        input: JSON.stringify({
+          hookEventName: 'PreToolUse',
+          workspacePaths: [tmp],
+          toolCall: {
+            name: 'call_mcp_tool',
+            args: { ServerName: 'miliastra-simulator', ToolName: blockedTool, Arguments: { action: 'show' } },
+          },
+        }),
+        env: { ...process.env, PLUGIN_DATA: join(tmp, 'plugin-data') },
+        encoding: 'utf8',
+      });
+      assert.equal(JSON.parse(hookRes).decision, 'deny', `Gate B must block ${blockedTool} in Steps 1-4`);
+    }
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
 
-  // Verify obsolete fix-sibling-order mod is removed and remaining 2 mods patch 1.1.1 cleanly
+  // Verify obsolete fix-sibling-order mod is removed and remaining 2 mods patch 1.1.2 cleanly
   assert.equal(existsSync(join(repoRoot, 'mods', 'fix-sibling-order.mod.mjs')), false, 'fix-sibling-order mod should be removed');
   const appData = process.env.APPDATA || '';
   const globalModules = appData ? join(appData, 'npm', 'node_modules') : '';
@@ -1300,16 +1302,16 @@ test('13. Upstream 1.1.1 parity: changelog lock, zero-paste annotations, mods ap
   if (existsSync(webPkgPath) && existsSync(mcpPkgPath)) {
     const webVer = JSON.parse(readFileSync(webPkgPath, 'utf8')).version;
     const mcpVer = JSON.parse(readFileSync(mcpPkgPath, 'utf8')).version;
-    if (webVer === '1.1.1' && mcpVer === '1.1.1') {
+    if (webVer === '1.1.2' && mcpVer === '1.1.2') {
       const { default: maskFill } = await import('../mods/mask-enable-fill.mod.mjs');
       const { default: nonmaskR90 } = await import('../mods/nonmask-primitive-radial90.mod.mjs');
 
       const prPath = join(globalModules, 'beyond-simulator-web', 'dist', 'public', 'play-renderer.js');
       const prCode = readFileSync(prPath, 'utf8');
       const r1 = maskFill.apply(prCode);
-      assert.equal(r1.applied, true, 'mask-enable-fill must patch 1.1.1 play-renderer.js');
+      assert.equal(r1.applied, true, 'mask-enable-fill must patch 1.1.2 play-renderer.js');
       const r2 = nonmaskR90.apply(r1.code);
-      assert.equal(r2.applied, true, 'nonmask-primitive-radial90 must patch 1.1.1 play-renderer.js');
+      assert.equal(r2.applied, true, 'nonmask-primitive-radial90 must patch 1.1.2 play-renderer.js');
 
       const syntaxCheck = join(tmp, 'play-renderer-patched.mjs');
       mkdirSync(tmp, { recursive: true });

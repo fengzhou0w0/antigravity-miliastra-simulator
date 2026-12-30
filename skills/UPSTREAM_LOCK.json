@@ -1,12 +1,12 @@
 {
-  "syncedAt": "2026-12-26T15:53:23.749Z",
+  "syncedAt": "2026-12-30T07:04:46.887Z",
   "changelogUrl": "https://docs.qq.com/doc/DQ0N2dHpnSktIUmpu",
   "license": "GPL-3.0-or-later",
   "upstreams": [
     {
       "repo": "duduk233/miliastra-beyond-simulator",
       "url": "https://github.com/duduk233/miliastra-beyond-simulator.git",
-      "commit": "eb1cf19bbcaaae6a20fafa8bb6e274f9c3a9a5d8",
+      "commit": "d965c94740102283e8cfd378585f8dfb3e015f19",
       "license": "GPL-3.0",
       "syncedSkills": [
         "qxqy-game-studio",

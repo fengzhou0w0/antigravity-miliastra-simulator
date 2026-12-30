@@ -358,6 +358,8 @@ if (event === 'PreToolUse') {
     'qxqy_project_open',
     'qxqy_project_save',
     'qxqy_studio_load',
+    'qxqy_studio_query',
+    'qxqy_studio_batch',
     'qxqy_studio_patch',
     'qxqy_studio_play',
     'qxqy_studio_play_screenshot',

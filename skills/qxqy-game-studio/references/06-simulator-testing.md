@@ -15,7 +15,7 @@
    |---|---|
    | 点击、按键、时间与用例断言 | `qxqy_studio_play` |
    | 静态布局截图 | `qxqy_studio_ui_screenshot` |
-   | 运行画面截图 | 先 `play start`，再 `qxqy_studio_play_screenshot`（注意千星坐标原点在左下角，`y = height - imageY`） |
+   | 运行画面截图 | 先 `play start`，再 `qxqy_studio_play_screenshot`。逻辑坐标原点在左下角，`x = imageX / scale, y = height - imageY / scale`，默认 `scale=1`。 |
    | 动效/流程视频导出与时间点批注 | `qxqy_studio_play` 的 `action: "video"`（`export` 传 `wait: true`，`show` 生成审阅链接，`get / frame / diff` 回读批注与比对） |
    | 关键帧双向批注 | `qxqy_studio_play_screenshot { inspect: true }` + `qxqy_studio_play_annotate` |
 
@@ -34,6 +34,10 @@
 | L4 | 易懂、公平、节奏、触控、真机 | 观察式试玩、用户反馈、真机 |
 
 HTML 展示不能替代本步骤的规则回归和画面检查。静态 UI 图片和元件图标在模拟器里能看到，要一起检查；只有其他图片来源显示缺失框时，不算视觉回归失败，记录目标 ID，到真机上看效果。
+
+涉及拖动时，用工具 `start` 传 `args.recordUpdates:true`，分别测拖出松手、拖回松手和按住期间切换控件。用 `get` 的 `probe.target`、`probe.cursor` 对照命中、常驻光标和捕获对象。按 `probe.update` 记录断言时机，保存用例再复演，检查同一次操作只结算一次。手机双指另在真机验收，模拟器每位玩家只跟踪一个活动指针。
+
+若按下和松手时会换图，先用 `controlNames` 找到目标，再按 `controlIds` 比较同一实例的 `visibleInHierarchy`、`imageSource`、`imageId`、`imageType`、`luaImageType` 和 `imageIssue`。类型读写看 `imageTypeAccess`，实际解码看截图 `assetWarnings`。回看录像时，`state.controlsAvailable:false` 表示该帧缺少控件数据，改用保存的用例在相应更新上断言。
 
 ### 布局与边界
 

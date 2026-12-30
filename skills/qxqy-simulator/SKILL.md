@@ -18,6 +18,8 @@ description: >-
 
 仍不可用时，可操作网页，或用独立 MCP 打开已保存的工程。独立 MCP 通过 `qxqy_project_open` 取得 `handle`，与网页草稿互不共享。WebMCP 和 DeepSeek Harness（DSH）使用当前会话，省略 `handle`。在这两个宿主里，`qxqy_project_open` 会替换当前工程，读取当前工程用 `qxqy_studio_get`。
 
+独立 MCP 默认返回工程摘要或编辑回执。`qxqy_studio_get` 和 `qxqy_studio_patch` 的 `fields` 与 `handle` 同级。只查版本用 `fields:["version"]`，脚本列表用 `fields:["scripts"]`，核对内联源码再加 `scriptIds:["脚本ID"], includeScriptSource:true`。遇到 `omittedFields` 用 `get` 按字段补读。需要兼容旧版完整快照时单独用 `full:true`。后续写操作使用回执中的 `version`。
+
 每个会话拥有独立内存存档，固定三类资产：`UI控件-服务端`（客户端控件容器）、`UI控件-客户端`（可被 Lua 实例化的模板）、`Lua 脚本`。编辑器在 Harness"模拟器"标签，分为“UI 编辑 / Lua 脚本 / 服务端逻辑”；试玩在独立标签页 `/qxqy-simulator/play#<会话ID>`。
 
 两条核心工作流：**UI → JSON 转换与 GIA 往返**、**AI 驱动的交互测试**。
@@ -31,13 +33,15 @@ description: >-
 | 用户手里有什么 | 做法 |
 |---|---|
 | 真机导出的 `.gia` 文件 | `qxqy_studio_import` 传 `format:"gia"`、`filename`、原文件的 base64 `data` 和 `expectedRevision`，检查返回的 `snapshot` 和 `warnings`。也可用顶栏「导入」 |
-| 口头描述 / 截图 | 用 `qxqy_studio_patch` 从零构建：`newAsset` 重置工程 → `add` 逐个加控件 → `set` 改字段（每步后 `get` 验证） |
+| 口头描述 / 截图 | 用 `qxqy_studio_query` 确认父控件和资产，再用 `qxqy_studio_batch` 创建控件和设置属性。只有明确要重置资产时才用 `newAsset` |
 | 已有 Authoring JSON / 完整存档包 | 工作区里的 `qxqy-simulator-save` 用 `qxqy_studio_load` 拉取到当前会话；也可让用户在顶栏选「工作区存档」，或「导入」本地文件。`qxqy_studio_load` 不会刷新独立 Web 预览页 |
 | 只有 Lua 脚本 | `qxqy_studio_import` 用 `format:"lua"` 导入为新脚本。更新已有脚本用 `qxqy_studio_patch` 的 `updateScript` |
 
 ### 2. 构建与校验
 
 - 每次写操作带最新 `expectedRevision`；收到 `revision conflict: expected N, current M` 时重新 `get`，基于新快照重算编辑，不要盲目重试。
+- 用 `qxqy_studio_query` 按 `name`、`text`、`kind`、`id` 或 `guid` 查静态控件。`parentId` 查直接子控件，`underId` 查全部后代。`total` 大于 1 时按 `nextOffset` 翻页或缩小范围；用 `id` 加 `inspect:true` 核对属性和布局，不改变选中项。运行中的控件用 `qxqy_studio_play` 查询。
+- 同一资产的多步 UI 编辑可用 `qxqy_studio_batch`，也可随时用 `patch` 单步编辑。确认 `assetType` 与 `activeAssetType` 相同，将 `version` 传给顶层 `expectedRevision`。例：`ops:[{"op":"add","kind":"textbox","parentId":"n1","as":"title"},{"op":"set","id":"$title","key":"text","value":"开始"}]`，父级 ID 用实际查询结果。可在 `ops` 同级加 `query:{id:"$title",inspect:true}` 一起读取结果。删除控件前用 `dryRun:true` 核对删除数量和解除挂载的脚本。失败按步骤号修正，整批重试。实际提交后用 `created` 取新 ID，`changed:true` 的整批可立即用 `patch` 的 `undo` 撤销。
 - 未知字段不编造：检视器只暴露业务字段；`set` 不认识的 key 会报错，GIA 未验证语义以警告呈现。
 
 ### 3. 试玩验证
@@ -45,10 +49,11 @@ description: >-
 ```
 qxqy_studio_play { "action": "start", "args": {} }
 qxqy_studio_play { "action": "get" }          ← 日志 / 时间 / 历史；默认不含运行树
+qxqy_studio_play { "action": "get", "args": { "profile": { "op": "snapshot", "summary": false } } }  ← 单次统计实例和同屏图片，读 profile.sample
 qxqy_studio_play { "action": "get", "args": { "inspect": true } }  ← 按需拉完整运行树
 qxqy_studio_play { "action": "pointer", "args": { "type": "click", "x": 800, "y": 450 } }
 qxqy_studio_play_screenshot {}                    ← Host 按试玩页同一套 scene 树渲染当前试玩帧 PNG，无需打开试玩页
-qxqy_studio_play_screenshot { inspect: true }     ← 同一帧额外返回运行控件树和 captureId
+qxqy_studio_play_screenshot { inspect: true }     ← 同帧返回运行控件树、cursor、可用的 update 和 captureId
 qxqy_studio_play_annotate { action: "show", captureId, annotations: [{type:"box",targetId:2,text:"检查标题"}] } ← 用同帧运行 id（0–100 条，空数组可请用户直接圈选），向用户展示返回的 url
 qxqy_studio_play_annotate { action: "get", reviewId, includeImage: true } ← 用户点击「更新批注」并在原对话发送回复后读取，核对 submitted 和 revision，可选带回合成批注图
 qxqy_studio_play { action: "video", args: { op: "export", case: savedCase, duration: 3, fps: 30, audio: true, wait: true } } ← 按游戏时间导出并等待就绪；也可在 manual 试玩中用 video 的 start/pause/resume/stop 选择片段
@@ -60,7 +65,8 @@ qxqy_studio_play { "action": "stop", "args": {} }
 截图必须按目标选择，不能互相替代；二者都由 Host 在进程内出图，**不需要用户切换页签**：
 
 - 要检查静态 UI 布局、选中项或控件图元，调用 `qxqy_studio_ui_screenshot`。它根据编辑器 `boxes` 渲染舞台 PNG，不含完整 Chrome DOM 工具栏/检视器。
-- 要检查 Lua Runtime 的实际画面、动画或输入后的结果，调用 `qxqy_studio_play_screenshot`。它与独立试玩页共用同一份 Runtime `tree-v1` 场景树（同级先出现的子节点在上），再在 Host 里画成 PNG；返回 `canvasId`、Runtime `frame/time`、逻辑画布大小与实际 PNG 像素大小。传 `inspect: true` 时同一帧还会返回运行控件树，适合把像素和控件断言放在一起；不会步进时间，也不替代 `get {inspect:true}` 的结构化断言。需要先 `start` 试玩会话。用户说试玩页空/全挡时，以这张截图为准，不要另走扁平 `paint` 列表来否定用户画面。
+- 要检查 Lua 运行、动画或输入后的结果，先 `start`，再调用 `qxqy_studio_play_screenshot`。它根据 Runtime `tree-v1` 场景树绘制 PNG，返回 `canvasId`、`frame/time`；传 `inspect:true` 时同帧返回运行控件树和 `captureId`。截图不会调用 `step`。用户反馈网页显示异常时还要核对实际网页，浏览器动效、异步加载和像素边缘可能与 Host 截图不同。
+- 两个截图工具均可传数字 `scale`（1–2，默认 1）。`width/height` 是逻辑画布，`pixelWidth/pixelHeight` 是 PNG 尺寸。从原图左上角读点用 `x=imageX/scale, y=height-imageY/scale`，`coordinates.scale` 省略时按 1。指针和单条批注传 `origin:"top-left"` 时只需把两轴和宽高各除以倍率。批注、命中和用例始终使用逻辑单位。检查 `assetWarnings` 时按来源、编号和 `code` 区分空图、真机问号、来源错误和下载失败。
 
 多设备试玩（`GetUICanvasSize` 与预设像素同一套，PC KEYBOARD：1600×900、2100×900；手机 TOUCHSCREEN：1280×720、1560×720、1280×960）：
 
@@ -70,7 +76,7 @@ qxqy_studio_play { "action": "device", "args": { "canvasId": "pc-21-9" } }      
 ```
 
 - 切换设备后 `GetUICanvasSize`、指针坐标、锚点布局都换到新预设像素；快照带 `canvasId`/`platform`/`device`/`canvasPresets` 可直接断言。
-- 切设备 = 换了台真机：时间归零、历史重置，用例不跨设备；要回归多画布就用 `runCase` 加 `args.canvasId` 分别跑。
+- 切设备会重建模拟器运行时，时间归零、历史重置。要回归多画布就用 `runCase` 加 `args.canvasId` 分别跑。每位玩家只保留一套指针捕获，手机画布不能验证双指。
 - 不带 `canvasId` 的 `start` 跟随编辑器当前画布；`stop` 后粘性设备失效，回到跟随编辑器。
 
 用户也可以点击顶栏「试玩」。编辑器会先提交脚本草稿，优先打开独立试玩窗口；无法打开时在编辑器内试玩。试玩页顶栏可切换设备画布、人数和视角。工具启动的试玩默认关闭浏览器音效；用户可在试玩页打开，不要为了听声音反复 start。
@@ -105,6 +111,8 @@ qxqy_studio_play { "action": "view",  "args": { "playerIndex": 2 } }     ← 切
 ### 5. 导入后校准客户端控件索引并同步 Lua
 
 新建完整存档有 `Group`、`Pic`、`Text`、`Hit`、`KeyHint`、`PawnFx` 和根容器下对应的 `<模板名>Ref`。动态创建时优先用 `host:GetChild("PicRef")` 读取 `referencedPrefabIndex`，保留所需的直接子控件与目标模板。首次导出用整合包，转存后核对绑定。绑定有效且脚本不写死该索引时，无需索取这个模板的实机编号。旧存档先看实际结构。[示例与转存边界](../studio/docs/control-support.md#模板引用-gia-导入)
+
+有效引用在宿主 `OnStart` 时已有子实例。隐藏引用仍影响层级激活和常驻光标检查。查 `showCursor` 时遍历所有子树，含隐藏兄弟和 `GroupRef` 下的容器。自动子项被重挂或销毁后不会补建；通过 `referencedPrefabIndex` 另建的实例有各自的 ID。
 
 真实编辑器导入 GIA 后可能重新分配客户端控件索引。以用户回传的实际索引为准，在模拟器选中对应客户端控件后修改「索引」，或对当前资产调用：
 
@@ -154,6 +162,16 @@ qxqy_studio_play { "action": "runCase", "args": { "case": <上一步返回的用
 ```
 
 用例格式 `qxqy-autotest` / `version: 1`：`events[]` + `asserts[]`。也接受技能旧队列写法（`do`/`check`），会在运行前规范化。
+
+复现输入时序时给工具 `start`、`device` 或 `runCase` 传 `args.recordUpdates:true`。Web 和 DSH 试玩页自行开局默认开启，重连沿用原局设置。`history.case` / `saveCase` 保存 `updateDts`（各次更新的秒数）和事件 `update`（已完成的更新次数，0 表示首次更新前）。同一批先按顺序执行事件再检查断言。用 `args.case` 传实测用例，保留零时长与末尾空闲更新。旧用例可用事件 `t`、断言 `at` 和固定 `dt`。根据真机日志复演时，录入 Lua 实收的事件和更新批次。详见[按更新复演](../studio/README.md#按更新复演)。
+
+排查中途切换时，在 `runCase` 的 `args.case` 同级加 `stopAtUpdate:N`，用 `get {inspect:true}` 读当前 `update`、`cursor` 和控件树。`stoppedAtUpdate` 是实际停点，`lastUpdate` 是整段末尾。`passed:null` 表示后面还有未执行部分。保留原用例，另选停点重跑；验收时去掉停点检查 `passed:true`。暂停时的 `saveCase` 只含已执行部分。
+
+查误点用 `get {probe:{x:800,y:450}}`。`probe.target` / `stack` 查几何命中，`probe.cursor` 查常驻光标、悬停、按下点和实际捕获。`{"kind":"hit","x":800,"y":450,"equals":"开始","cursorEnabled":true}` 同时检查目标和光标开关；`equals:null` 预期无命中。可加 `"cursor":{"capture":{"name":"开始"},"dragging":true}` 只检查指定状态，松手后用 `"cursor":{"capture":null}`。将 `probe.update` 填入[断言](../studio/README.md#命中与捕获诊断)，需区分两次检查时在操作之间推进一次更新。拖回原目标松手可能依次收到 Up、Click、EndDrag；拖出后仍可能收到 Up、EndDrag。同一次操作只结算一次。
+
+查控件切换用 `get {controlNames:["Group","Pic","预设按钮"]}`，读 `controls`。按 `controlIds` 追踪运行时数字 ID，核对 `activeInHierarchy`、`visibleInHierarchy`、`pressed` 和 `acceptsPointer`。隐藏引用下的激活容器仍可能 `showCursor:true`。查换图同时看 `imageType`、`luaImageType`、`imageTypeAccess`、`imageIssue`，再用[截图告警](../studio/docs/image-assets.md#缺图诊断)核对真实加载。
+
+查截图批注或[录像帧](../studio/docs/play-video.md#帧状态与对比)时，读 `state.cursor` 和 `state.update`。录像 `diff` 比较控件树；`state.controlsAvailable:false`、`skippedFrames>0` 或 `changed:null` 时，用原用例复查缺记录的时刻。新版录像交给独立 Web 前先核对 `videoLayoutVersion` 至少为 2，更新或重启前保存草稿。
 
 断言 kind：`log`（默认查客户端脚本 `print`/`printerr`；`source: "server"` 才查服务端变量/信号日志）、`control`（控件字段，回放时按需检视）、`var`（服务端自定义变量）、`signal`（入/出站信号）、`tree`（控件是否存在，回放时按需检视）、`lua`（只能调查询 API：`query.var` / `query.control` / `query.logContains` / `query.logs` / `query.serverLogContains` / `query.serverLogs` / `query.signals`，与玩法脚本分 state）。失败时报告带 `failedAt`、帧号和现场快照，不要急着 `stop`。日常试玩不要每帧 `step` 拉树。
 
@@ -215,16 +233,23 @@ qxqy_studio_play { "action": "serverSend", "args": { "target": "PlayerSelf", "na
 
 | 工具 | 用途 | 要点 |
 |---|---|---|
-| `qxqy_studio_get` | 读工程无损 JSON 快照 | 无参数；严格 JSON |
-| `qxqy_studio_patch` | 编辑工程，参数 `{ "op": { ... } }` | 带 `expectedRevision`；成功后 revision +1 |
+| `qxqy_studio_get` | 读取工程快照 | WebMCP 和 DSH 无参数；独立 MCP 传 `handle`，按需加 `fields` |
+| `qxqy_studio_query` | 跨资产查找静态控件 | `inspect:true` 且唯一命中时返回 `inspector` 和 `box` |
+| `qxqy_studio_batch` | 当前资产一次提交 1–100 步 UI 编辑 | `assetType`、`expectedRevision`、`ops`；`dryRun:true` 预演 |
+| `qxqy_studio_patch` | 编辑工程，参数 `{ "op": { ... } }` | 带 `expectedRevision`；下次操作使用返回的 `version` |
 | `qxqy_studio_export` | 控件、脚本、服务端实体图和完整存档导出 | list → preview → export；服务端图按 entityType，客户端子树按 controlIds，path 不覆盖 |
-| `qxqy_studio_ui_screenshot` | 获取编辑器舞台 PNG | Host 根据 boxes 渲染；不需要打开模拟器标签；坐标原点左下角 |
-| `qxqy_studio_play_screenshot` | 获取当前试玩 Runtime PNG | Host 根据 scene 渲染；需要已 start；传 `inspect:true` 同帧返回运行树与 `captureId`；图像左上角换算画布坐标用 `y = height - imageY` |
+| `qxqy_studio_ui_screenshot` | 获取编辑器舞台 PNG | Host 根据 boxes 渲染；可传 `scale`；不需要打开模拟器标签 |
+| `qxqy_studio_play_screenshot` | 获取当前试玩 Runtime PNG | 需要已 start；可传 `scale`；传 `inspect:true` 同帧返回运行树与 `captureId` |
 | `qxqy_studio_play_annotate` | 双向截图批注（`show` / `get`） | 用 `captureId` 生成批注页链接（支持 0–100 条），用户更新后按 `reviewId`（可选 `includeImage:true`）回读精确位移与目标控件 |
 | `qxqy_studio_load` | 从会话工作区列出/拉取存档 | 不传 `path` 列出；传相对路径加载 |
 | `qxqy_studio_play` | 试玩控制、录屏导出与视频批注，参数 `{ "action": "...", "args": {} }` | 见下 |
 
-play 动作：`start`（重建运行时；可带 `canvasId` 指定设备画布、`playerCount` 指定 1–16 人）、`device`（按 `args.canvasId` 切换设备画布并重建运行时）、`fps`、`view`（按 `args.playerIndex` 切换当前玩家视角，不重建运行时）、`get`、`step`（`dt` 秒）、`pointer`（`type` = move/down/up/click；`x`/`y` 默认左下角原点，也可传 `origin:"top-left"` 按截图左上角坐标自动换算）、`key`（传 `key` 或 `typeName`）、`click`（按控件名直接触发）、`pause`/`resume`、`stop`、`serverGet`/`serverSet`/`serverSend`、`history`/`saveCase`/`runCase`（可带 `canvasId` 钉住用例设备，可带 `playerCount`）、`video`（`op`: `start/pause/resume/stop/export/status/save/show/frame/annotate/get/diff/cancel`，`stop/export/status` 支持 `wait:true` 免轮询等待编码完成）。未 start 时 `pointer` / `key` / `click` 都会报 `play session has not started`。
+`qxqy_studio_play` 动作：
+
+- `start`（重建运行时，可带 `canvasId`、`playerCount` 1–16、`recordUpdates`）、`device`（按 `args.canvasId` 重建）、`fps`、`view`（按 `args.playerIndex` 切换视角）、`get`、`step`（`dt` 秒）、`pause/resume`、`stop`。
+- [性能分析](../studio/docs/play-profile.md)用 `get` 单独传 `args.profile`。只查数量用 `op:"snapshot"`。查刷新峰值时 `op:"start"` 开启深度采样，推进后用 `op:"read",group:"subtree"` 查 `dirtyImages`、`writes` 与 `changed`，结束用 `op:"stop"` 释放。`writable:false` 时只能读对方的采样。深度采样会拖慢试玩，计时只反映模拟器。
+- 已 `start` 后用 `pointer` 传逻辑画布 `x/y` 与 `type`：`move/down/up/click` 按坐标操作；`wheel` 带 `deltaX/deltaY`；`cancel` 结束捕获，可能有 Up、EndDrag，没有 Click；`recenter` 只在光标锁定或等待回中时复演系统位置。`down/up/click` 可传 `primaryAction:true` 先触发普通攻击，默认关闭。动作与光标需跨更新时独立发 `key`（`key` 或 `typeName`），避免重复触发。按名 `click` 不检查该点是否有遮挡。
+- `serverGet/serverSet/serverSend`、`history/saveCase/runCase`（可带 `canvasId` 和 `playerCount`）、`video`（`op`: `start/pause/resume/stop/export/status/save/show/frame/annotate/get/diff/cancel`）。`stop/export/status` 支持 `wait:true` 限时等待；仍为 `encoding` 时读 `frames/total` 和 `exportStats`，`remainingMs` 在样本不足时为 `null`。导出默认标记失败断言，可用 `markAsserts:false` 跳过。
 
 常用 patch op：`select`（id）、`pick`（x/y 命中）、`setCanvas`（canvasId）、`addScript` / `updateScript` / `removeScript`（脚本由存档统一管理；服务端容器会被拒绝）、`setServerLogic`（规则定义）、`newAsset`（assetType）、`addTemplate`、`add`（parentId/kind/name）、`reparent`、`moveSibling`（direction=up/down）、`remove`、`set`（id/key/value）、`setControlGuid`（id/guid，改当前资产的控件索引，含服务端容器）、`acknowledgeControlGuidChanges`（changeIds，核验 Lua 同步后清理指定变更记录）、`replace`（project）。数据写操作必须带 `expectedRevision`。
 
@@ -238,8 +263,8 @@ play 动作：`start`（重建运行时；可带 `canvasId` 指定设备画布�
 - 画布 5 个：`pc-16-9`(1600×900)、`pc-21-9`(2100×900)、`mobile-16-9`(1280×720)、`mobile-19.5-9`(1560×720)、`mobile-4-3`(1280×960)；原点左下，锚点相对父矩形 0–1。
 - **2D 游戏布局基准是手机 16:9（`mobile-16-9` / 1280×720）。** 整屏构图必须在该画布完整可见。PC 可用 1600×900 设计像素，但应把舞台放进固定设计尺寸的板，再按 `min(canvas/design)` 等比缩放（不足处留边），禁止按 PC 铺满后再在手机上裁切。缩放容器不要再加全屏不透明兄弟节点（试玩页同级先出现的子节点会盖住后面的舞台）。P0 至少覆盖 `mobile-16-9` 与 `pc-16-9`。
 - 多设备试玩：试玩 `device` 动作或 `start {canvasId}` 在五个预设间切换；切换只改画布宽高并选用对应平台的 RectTransform 槽位（PC→KEYBOARD/KeyboardAndMouse，手机→TOUCHSCREEN/Mobile），锚点在新父矩形下重新解算。
-- `imageId` 100001–100006 使用图元代理；固定白名单静态图片按需从素材源下载，编辑器/试玩/截图共用缓存。未列入或加载失败显示缺失框，截图失败明细见 `assetWarnings`；不要把缺图直接判定为 Lua 错误。图片属性面板可重新下载素材；九宫格、动效及真机视觉一致性不在此预览承诺内。
-- 旋转进入运行时，但点击命中按旋转前轴对齐矩形计算。
+- 图片按 `imageSource` 和 `imageId` 区分。静态 `100001–100006` 使用图元代理。首次绑定、换图和复用后显式写 `imageType`。默认 `Basic` 整图缩放，支持的换图可保留先前类型；`Stretch` 在有边框的静态图上按切片绘制。元件图标可读回 `Stretch`，画面仍随框缩放。遇到问号或缺失框查[缺图诊断](../studio/docs/image-assets.md#缺图诊断)。
+- 点击按变换后的投影矩形命中；网格、文本视窗和图片遮罩裁切子项命中范围。图片透明处仍可能挡住操作。
 
 ## 排障（运行时）
 

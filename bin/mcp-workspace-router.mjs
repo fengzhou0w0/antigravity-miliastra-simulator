@@ -775,12 +775,12 @@ async function handleRpc(req) {
 
         const getRes = await backend.request('tools/call', {
           name: 'qxqy_studio_get',
-          arguments: { handle: route.rawHandle },
+          arguments: { handle: route.rawHandle, fields: ['version'] },
         });
         if (getRes?.isError) {
           throw new Error(`Upstream qxqy_studio_get failed: ${JSON.stringify(getRes)}`);
         }
-        const expectedRevision = getRes?.structuredContent?.revision;
+        const expectedRevision = getRes?.structuredContent?.version ?? getRes?.structuredContent?.revision;
         const hasControlIds = Array.isArray(args.controlIds) && args.controlIds.length > 0;
         const fmt = args.exportFormat || (hasControlIds ? 'gia-partial' : 'gia-combined');
 
