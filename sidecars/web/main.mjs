@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, 
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { createModManager, getBackendModSpawnConfig } from '../../mods/index.mjs';
+import { checkPluginUpdate, runPluginUpdate } from '../../lib/router/plugin-updater.mjs';
 
 const dataDir = resolve(
   process.env.PLUGIN_DATA || join(homedir(), '.gemini', 'antigravity', 'plugin_data', 'miliastra-simulator')
@@ -882,6 +883,55 @@ function createProxyServer() {
         res.end(JSON.stringify(result));
       } catch (err) {
         res.writeHead(400, { ...modCorsHeaders, 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
+      }
+      return;
+    }
+
+    // Inspect plugin version & latest GitHub release status
+    if (req.method === 'GET' && reqPath === '/__qxqy_plugin/status') {
+      const status = await checkPluginUpdate();
+      res.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      res.end(JSON.stringify(status, null, 2));
+      return;
+    }
+
+    // Pull latest plugin update from GitHub, reinstall, and restart Web backend / MCP server
+    if (req.method === 'OPTIONS' && reqPath === '/__qxqy_plugin/update') {
+      res.writeHead(204, modCorsHeaders);
+      res.end();
+      return;
+    }
+    if (req.method === 'POST' && reqPath === '/__qxqy_plugin/update') {
+      if (req.headers['x-qxqy-token'] !== SIDECAR_CSRF_TOKEN) {
+        res.writeHead(403, { ...modCorsHeaders, 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Forbidden: invalid x-qxqy-token' }));
+        return;
+      }
+      try {
+        const raw = await readRequestBody(req, 64 * 1024);
+        const body = raw.length > 0 ? JSON.parse(raw.toString('utf8')) : {};
+        const result = await runPluginUpdate({
+          forceFull: Boolean(body?.forceFull),
+          onRestart: async () => {
+            if (webInstances.size > 0) {
+              const running = [...webInstances.values()];
+              webInstances.clear();
+              await Promise.all(running.map(r => killWebProc(r.proc).catch(() => {})));
+            }
+          },
+        });
+        res.writeHead(result.ok ? 200 : 500, {
+          ...modCorsHeaders,
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store',
+        });
+        res.end(JSON.stringify(result));
+      } catch (err) {
+        res.writeHead(500, { ...modCorsHeaders, 'content-type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: false, error: String(err?.message || err) }));
       }
       return;

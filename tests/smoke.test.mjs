@@ -1845,3 +1845,49 @@ test('buildGilWorkbenchState prefers /api/state activePath and falls back to new
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('14. Settings button & plugin self-updater: GitHub link, version check, runtimeChanged, endpoints & UI controls', async () => {
+  const { checkPluginUpdate, getLocalPluginMeta, PLUGIN_GITHUB_URL } = await import('../lib/router/plugin-updater.mjs');
+  const local = getLocalPluginMeta(repoRoot);
+  assert.equal(local.githubUrl, PLUGIN_GITHUB_URL);
+  assert.ok(/^\d+\.\d+\.\d+/.test(local.version), 'local plugin version should be semver');
+
+  const upToDate = await checkPluginUpdate({
+    pluginRoot: repoRoot,
+    fetchJson: async (url) => {
+      if (url.endsWith('package.json')) return { version: local.version };
+      return { packages: { 'beyond-simulator-mcp': { version: local.runtimePackages.mcp }, 'beyond-simulator-web': { version: local.runtimePackages.web } } };
+    },
+  });
+  assert.equal(upToDate.ok, true);
+  assert.equal(upToDate.updateAvailable, false);
+  assert.equal(upToDate.runtimeChanged, false);
+
+  const newer = await checkPluginUpdate({
+    pluginRoot: repoRoot,
+    fetchJson: async (url) => {
+      if (url.endsWith('package.json')) return { version: '99.0.0' };
+      return { packages: { 'beyond-simulator-mcp': { version: '9.9.9' }, 'beyond-simulator-web': { version: '9.9.9' } } };
+    },
+  });
+  assert.equal(newer.ok, true);
+  assert.equal(newer.updateAvailable, true);
+  assert.equal(newer.runtimeChanged, true);
+
+  // Verify settings button & panel UI
+  const html = renderStudioAppHtml('http://127.0.0.1:4173', 'tok-123');
+  assert.ok(html.includes('⚙ 设置'), 'Mod button must be upgraded to Settings button');
+  assert.ok(html.includes('id="btn-open-github"'), 'Settings panel must include GitHub button');
+  assert.ok(html.includes('id="btn-check-update"'), 'Settings panel must include Check Update button');
+  assert.ok(html.includes('id="btn-pull-update"'), 'Settings panel must include Pull Update button');
+  assert.ok(html.includes("callWorkbench('check_plugin_update'"), 'UI must invoke check_plugin_update');
+  assert.ok(html.includes("callWorkbench('update_plugin'"), 'UI must invoke update_plugin');
+  assert.ok(html.includes('/__qxqy_plugin/update'), 'UI must include direct sidecar fallback for update');
+
+  // Verify sidecar and app-handlers expose plugin update routes with CSRF guard
+  const mainSrc = readFileSync(join(repoRoot, 'sidecars', 'web', 'main.mjs'), 'utf8');
+  assert.ok(mainSrc.includes("reqPath === '/__qxqy_plugin/status'"));
+  assert.ok(mainSrc.includes("reqPath === '/__qxqy_plugin/update'"));
+  const appHandlerSrc = readFileSync(join(repoRoot, 'lib', 'router', 'app-handlers.mjs'), 'utf8');
+  assert.ok(appHandlerSrc.includes("'/__qxqy_proxy_reset_instance'"));
+});

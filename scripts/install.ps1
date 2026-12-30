@@ -64,6 +64,7 @@ Write-Host "==> [4/6] Deploying plugin bundle to $TargetDir..." -ForegroundColor
 New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
 
 $TopFiles = @(
+    "package.json",
     "plugin.json",
     "mcp_config.json",
     "hooks.json",

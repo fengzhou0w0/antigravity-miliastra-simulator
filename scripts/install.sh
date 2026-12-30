@@ -4,7 +4,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TARGET_DIR="${1:-$HOME/.gemini/config/plugins/miliastra-simulator}"
+TARGET_DIR="${1:-${TARGET_DIR:-$HOME/.gemini/config/plugins/miliastra-simulator}}"
 
 echo "==> [1/6] Checking Node.js >= 22..."
 NODE_MAJOR="$(node -v | sed -E 's/^v([0-9]+).*/\1/')"
@@ -42,7 +42,7 @@ fi
 
 echo "==> [4/6] Deploying plugin bundle to $TARGET_DIR..."
 mkdir -p "$TARGET_DIR/scripts"
-for f in plugin.json mcp_config.json hooks.json RUNTIME_LOCK.json README.md LICENSE THIRD_PARTY_NOTICES.md CHANGELOG.md; do
+for f in package.json plugin.json mcp_config.json hooks.json RUNTIME_LOCK.json README.md LICENSE THIRD_PARTY_NOTICES.md CHANGELOG.md; do
   [ -f "$REPO_ROOT/$f" ] && cp "$REPO_ROOT/$f" "$TARGET_DIR/$f"
 done
 
