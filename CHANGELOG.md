@@ -4,7 +4,10 @@
 
 ## [Unreleased]
 
+## [1.6.6] - 2026-12-30
+
 ### 修复
+- **优化检查更新版本号实时性**：`lib/router/plugin-updater.mjs` 改为优先调用 GitHub Contents API（约 60 秒缓存）获取远端 `package.json` 与 `RUNTIME_LOCK.json`，失败或限流时再回退至 `raw.githubusercontent.com`（解决刚发版后 5 分钟内仍显示旧版本号的 CDN 缓存延迟）。
 - **修复设置面板「GitHub 主页」按钮点击无反应的问题**：将 `studio-app-html.mjs` 中误写的 `rpc('ui/open-link')` 修正为 `rpcCall('ui/open-link')`，并在 `window.open` 被 iframe 沙箱拦截时自动复制仓库链接到剪贴板并给出明确提示。
 
 ## [1.6.5] - 2026-12-30

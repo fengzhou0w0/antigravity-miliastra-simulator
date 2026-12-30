@@ -1855,7 +1855,7 @@ test('14. Settings button & plugin self-updater: GitHub link, version check, run
   const upToDate = await checkPluginUpdate({
     pluginRoot: repoRoot,
     fetchJson: async (url) => {
-      if (url.endsWith('package.json')) return { version: local.version };
+      if (url.includes('package.json')) return { version: local.version };
       return { packages: { 'beyond-simulator-mcp': { version: local.runtimePackages.mcp }, 'beyond-simulator-web': { version: local.runtimePackages.web } } };
     },
   });
@@ -1866,7 +1866,7 @@ test('14. Settings button & plugin self-updater: GitHub link, version check, run
   const newer = await checkPluginUpdate({
     pluginRoot: repoRoot,
     fetchJson: async (url) => {
-      if (url.endsWith('package.json')) return { version: '99.0.0' };
+      if (url.includes('package.json')) return { version: '99.0.0' };
       return { packages: { 'beyond-simulator-mcp': { version: '9.9.9' }, 'beyond-simulator-web': { version: '9.9.9' } } };
     },
   });
