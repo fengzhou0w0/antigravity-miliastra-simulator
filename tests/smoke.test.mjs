@@ -1878,6 +1878,8 @@ test('14. Settings button & plugin self-updater: GitHub link, version check, run
   const html = renderStudioAppHtml('http://127.0.0.1:4173', 'tok-123');
   assert.ok(html.includes('⚙ 设置'), 'Mod button must be upgraded to Settings button');
   assert.ok(html.includes('id="btn-open-github"'), 'Settings panel must include GitHub button');
+  assert.ok(html.includes("rpcCall('ui/open-link'"), 'GitHub button must use rpcCall ui/open-link');
+  assert.ok(!html.includes("rpc('ui/open-link'"), 'GitHub button must not call undefined rpc helper');
   assert.ok(html.includes('id="btn-check-update"'), 'Settings panel must include Check Update button');
   assert.ok(html.includes('id="btn-pull-update"'), 'Settings panel must include Pull Update button');
   assert.ok(html.includes("callWorkbench('check_plugin_update'"), 'UI must invoke check_plugin_update');

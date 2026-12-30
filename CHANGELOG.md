@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 修复
+- **修复设置面板「GitHub 主页」按钮点击无反应的问题**：将 `studio-app-html.mjs` 中误写的 `rpc('ui/open-link')` 修正为 `rpcCall('ui/open-link')`，并在 `window.open` 被 iframe 沙箱拦截时自动复制仓库链接到剪贴板并给出明确提示。
+
 ## [1.6.5] - 2026-12-30
 
 ### 新增
